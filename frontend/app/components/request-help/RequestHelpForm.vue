@@ -11,15 +11,18 @@
         :aria-invalid="invalid('type')"
         :aria-describedby="describedBy('type')"
       >
+        <!-- ประเภทที่มีคำขอเปิดอยู่แล้ว เลือกซ้ำไม่ได้ (ยกเว้น "อื่นๆ") -->
         <button v-for="item in types" :key="item.id"
           type="button"
           :class="{ selected: type === item.id }"
           :aria-pressed="type === item.id"
+          :disabled="isTypeOpen(item.id)"
           @click="type = item.id">
           <!-- ไอคอนชุด OCHA (ไอคอนงานด้านมนุษยธรรม) ชุดเดียวกับประเภทเหตุการณ์ -->
           <img :src="item.icon" alt="" class="type-grid__icon" />
           <span>{{ t(`requestHelp.types.${item.id}.label`) }}</span>
-          <small>{{ t(`requestHelp.types.${item.id}.desc`) }}</small>
+          <small v-if="isTypeOpen(item.id)" class="type-grid__open">{{ t('requestHelp.typeAlreadyOpen') }}</small>
+          <small v-else>{{ t(`requestHelp.types.${item.id}.desc`) }}</small>
           </button>
         </div>
       <div v-if="type === 'other'" class="other"><label>{{ t('requestHelp.otherLabel') }}
@@ -86,7 +89,17 @@ const props = defineProps({
   // ช่องที่กรอกไม่ผ่านในขั้นนี้ ('type' | 'other' | 'details' | 'people' | '') และ id ของข้อความ error
   errorField: { type: String, default: '' },
   errorId: { type: String, default: '' },
+  // ประเภทที่ผู้ใช้มีคำขอเปิดอยู่แล้ว (จาก GET /help-requests/mine) เลือกซ้ำไม่ได้
+  openTypes: { type: Array, default: () => [] },
 })
+
+// "อื่นๆ" ส่งซ้ำได้ เพราะแต่ละคำขออาจเป็นความต้องการคนละอย่าง (backend ใช้กฎเดียวกัน)
+const isTypeOpen = (typeId) => {
+  if (typeId === 'other') {
+    return false
+  }
+  return props.openTypes.includes(typeId)
+}
 
 // ช่องนี้มี error ไหม: ใช้ทำกรอบแดง และให้ screen reader อ่านข้อความ error พร้อมชื่อช่อง
 const invalid = (field) => {
@@ -376,6 +389,23 @@ defineExpose({ submit, validateStep, isSubmitting, feedback })
 .type-grid button:hover {
   border-color: #1479ef;
   background: #f2f8ff;
+}
+
+/* มีคำขอประเภทนี้เปิดอยู่แล้ว: เลือกไม่ได้ */
+.type-grid button:disabled {
+  border-color: #e3e8ee;
+  background: #f6f8fa;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.type-grid button:disabled .type-grid__icon {
+  filter: grayscale(1);
+}
+
+.type-grid .type-grid__open {
+  color: #8a5a00;
+  font-weight: 700;
 }
 
 .other {

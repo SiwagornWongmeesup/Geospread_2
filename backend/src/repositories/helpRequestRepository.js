@@ -1,4 +1,5 @@
 const db = require('../../db/db');
+const { trustScoreSql } = require('./trustScoreRepository');
 const createHelpRequest = async (data, client = db) => {
     const {
         user_id,
@@ -297,6 +298,7 @@ const markHelpRequestCancelled = async (helpRequestId, client) => {
 // รายการข้อเสนอของคำขอ พร้อมข้อมูลผู้ช่วยให้เจ้าของคำขอใช้ตัดสินใจ
 // - helper_since: สมัครสมาชิกเมื่อไหร่
 // - helped_count: เคยช่วยสำเร็จกี่ครั้ง (คำขอที่ปิดว่า resolved โดยมีคนนี้เป็นผู้ช่วย)
+// - helper_trust_score: คะแนนความน่าเชื่อถือ คำนวณสดจากประวัติ (สูตรเดียวกับ trustScoreRepository)
 // - helper_phone / helper_line_id: service จะส่งให้เจ้าของเห็นเฉพาะข้อเสนอที่รับแล้ว
 const getOffersForRequest = async (helpRequestId) => {
     const result = await db.query(
@@ -311,6 +313,7 @@ const getOffersForRequest = async (helpRequestId) => {
                 WHERE helped.accepted_by = offer.helper_id
                   AND helped.request_status = 'resolved'
             ) AS helped_count,
+            ${trustScoreSql('offer.helper_id')} AS helper_trust_score,
             NULLIF(TRIM(helper.phone), '') AS helper_phone,
             NULLIF(TRIM(helper.line_id), '') AS helper_line_id,
             offer.message,
@@ -335,6 +338,50 @@ const findAcceptedOffer = async (helpRequestId, client = db) => {
         [helpRequestId],
     );
     return result.rows[0];
+};
+
+// ---- ข้อจำกัดการใช้งาน ----
+
+// คำขอของผู้ใช้ที่ยังเปิดอยู่ (รอความช่วยเหลือ / มีผู้ช่วยแล้ว และยังไม่หมดอายุ)
+const getOpenRequestsByOwner = async (userId) => {
+    const result = await db.query(
+        `SELECT help_request_id, help_type
+         FROM tb_help_requests
+         WHERE user_id = $1
+           AND request_status IN ('pending', 'accepted')
+           AND expires_at > NOW()`,
+        [userId],
+    );
+    return result.rows;
+};
+
+// จำนวนคำขอที่ผู้ใช้ส่งใน 24 ชั่วโมงที่ผ่านมา (รวมที่ยกเลิกแล้ว)
+const countRequestsInLastDay = async (userId) => {
+    const result = await db.query(
+        `SELECT COUNT(*)::int AS count
+         FROM tb_help_requests
+         WHERE user_id = $1
+           AND created_at > NOW() - INTERVAL '24 hours'`,
+        [userId],
+    );
+    return result.rows[0].count;
+};
+
+// ข้อเสนอของผู้ช่วยที่ยังมีผล: รอผู้ขอตอบ หรือได้รับเลือกและคำขอยังไม่ปิด
+const countActiveOffersByHelper = async (helperId) => {
+    const result = await db.query(
+        `SELECT COUNT(*)::int AS count
+         FROM tb_help_offers offer
+         JOIN tb_help_requests request ON request.help_request_id = offer.help_request_id
+         WHERE offer.helper_id = $1
+           AND request.expires_at > NOW()
+           AND (
+                (offer.offer_status = 'pending' AND request.request_status = 'pending')
+             OR (offer.offer_status = 'accepted' AND request.request_status = 'accepted')
+           )`,
+        [helperId],
+    );
+    return result.rows[0].count;
 };
 
 // ผู้ใช้คนนี้มีเบอร์ / LINE ในโปรไฟล์ไหม (ไม่ส่งค่าจริงออกไป บอกแค่มีหรือไม่มี)
@@ -446,6 +493,9 @@ module.exports = {
     createOffer,
     updateOfferStatus,
     declineOtherPendingOffers,
+    getOpenRequestsByOwner,
+    countRequestsInLastDay,
+    countActiveOffersByHelper,
     getUserContactFlags,
     createUserReport,
     getReportedUserIds,

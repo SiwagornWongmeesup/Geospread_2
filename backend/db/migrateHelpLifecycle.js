@@ -30,7 +30,7 @@ const runMigration = async () => {
         CONSTRAINT uq_user_report UNIQUE (reporter_id, reported_user_id, help_request_id),
         CONSTRAINT chk_user_report_reason CHECK (reason IN ('asked_money', 'no_show', 'fake_request', 'harassment', 'other')),
         CONSTRAINT chk_user_report_details CHECK (details IS NULL OR char_length(details) <= 500),
-        CONSTRAINT chk_user_report_status CHECK (report_status IN ('open', 'reviewed'))
+        CONSTRAINT chk_user_report_status CHECK (report_status IN ('open', 'confirmed', 'dismissed'))
       );
 
       CREATE INDEX IF NOT EXISTS idx_help_offers_helper ON tb_help_offers(helper_id, created_at DESC);

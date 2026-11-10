@@ -1,10 +1,48 @@
 const AppError = require('../utils/AppError');
 const helpRequestRepository = require('../repositories/helpRequestRepository');
+const trustScoreRepository = require('../repositories/trustScoreRepository');
 const incidentMediaService = require('./incidentMediaService');
 const db = require('../../db/db')
 
 // โฟลเดอร์รูปของคำขอความช่วยเหลือบน Cloudinary (แยกจากรูปของรายงานเหตุ)
 const HELP_MEDIA_FOLDER = 'geospread/help-requests';
+
+// ข้อจำกัดการใช้งาน กันส่งซ้ำ ส่งรัวๆ และกดเสนอช่วยทุกคำขอบนแผนที่
+// - ผู้ขอ: เปิดค้างไว้ได้ไม่เกิน 2 คำขอ (ต้องคนละประเภท) และส่งได้ไม่เกิน 5 คำขอใน 24 ชม.
+// - ผู้ช่วย: มีข้อเสนอที่ยังมีผล (รอตอบ / กำลังไปช่วย) ได้ไม่เกิน 5 คำขอพร้อมกัน
+const HELP_LIMITS = {
+    maxOpenRequests: 2,
+    maxRequestsPerDay: 5,
+    maxActiveOffers: 5,
+};
+
+// สถานะโควตาการขอความช่วยเหลือของผู้ใช้ (ใช้ทั้งตอนเช็คก่อนส่ง และส่งให้หน้าเว็บแสดง)
+const getRequestQuota = async (userId) => {
+    const openRequests = await helpRequestRepository.getOpenRequestsByOwner(userId);
+    const todayCount = await helpRequestRepository.countRequestsInLastDay(userId);
+    return {
+        open_count: openRequests.length,
+        open_types: openRequests.map((request) => request.help_type),
+        today_count: todayCount,
+        max_open: HELP_LIMITS.maxOpenRequests,
+        max_per_day: HELP_LIMITS.maxRequestsPerDay,
+    };
+};
+
+// เช็คก่อนสร้างคำขอ ไม่ผ่านให้ throw พร้อมข้อความที่บอกว่าต้องทำอะไรต่อ
+// (ประเภท "อื่นๆ" ส่งซ้ำได้ เพราะแต่ละคำขออาจเป็นความต้องการคนละอย่าง)
+const checkRequestQuota = async (userId, helpType) => {
+    const quota = await getRequestQuota(userId);
+    if (quota.today_count >= HELP_LIMITS.maxRequestsPerDay) {
+        throw new AppError(`ส่งคำขอได้ไม่เกิน ${HELP_LIMITS.maxRequestsPerDay} ครั้งใน 24 ชั่วโมง หากอันตรายต่อชีวิต โทรสายด่วนได้ทันที`, 429);
+    }
+    if (quota.open_count >= HELP_LIMITS.maxOpenRequests) {
+        throw new AppError(`คุณมีคำขอที่เปิดอยู่ ${HELP_LIMITS.maxOpenRequests} คำขอแล้ว ปิดหรือยกเลิกคำขอเดิมก่อน`, 409);
+    }
+    if (helpType !== 'other' && quota.open_types.includes(helpType)) {
+        throw new AppError('คุณมีคำขอประเภทนี้เปิดอยู่แล้ว แก้ไขรายละเอียดในคำขอเดิมหรือปิดคำขอเดิมก่อน', 409);
+    }
+};
 
 // ---------------------------------------------------------------------------
 // สร้างคำขอความช่วยเหลือ (พร้อมรูป)
@@ -81,6 +119,9 @@ const createHelpRequestService = async (data, userId, files = []) => {
     }
     const payload = { ...data, user_id: userId, custom_help_type: customHelpType }
 
+    // เช็คโควตาก่อนอัปโหลดรูป จะได้ไม่เสียเวลาอัปโหลดแล้วต้องลบทิ้ง
+    await checkRequestQuota(userId, help_type)
+
     const uploadedImages = await uploadHelpImages(files)
     try {
         return await saveHelpRequest(payload, uploadedImages, userId)
@@ -96,10 +137,21 @@ const getActiveHelpRequestsService = async () => {
 }
 
 // คำขอของฉัน + คำขอที่ฉันเสนอช่วย (การ์ด "ความช่วยเหลือของฉัน" ในหน้าโปรไฟล์)
+// พร้อมโควตาที่เหลือ หน้าฟอร์มขอความช่วยเหลือใช้บอกล่วงหน้าว่าส่งได้อีกไหม
 const getMyHelpService = async (userId) => {
     const requested = await helpRequestRepository.getHelpRequestsByOwner(userId);
     const offered = await helpRequestRepository.getOffersByHelper(userId);
-    return { requested, offered };
+    const requestQuota = await getRequestQuota(userId);
+    const activeOfferCount = await helpRequestRepository.countActiveOffersByHelper(userId);
+    return {
+        requested,
+        offered,
+        limits: {
+            ...requestQuota,
+            active_offer_count: activeOfferCount,
+            max_active_offers: HELP_LIMITS.maxActiveOffers,
+        },
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -126,6 +178,7 @@ const getViewerInfo = async (request, viewerId) => {
             is_accepted_helper: false,
             my_offer: null,
             can_offer: false,
+            offer_limit_reached: false,
             can_report_requester: false,
             my_contact: null,
         };
@@ -142,8 +195,15 @@ const getViewerInfo = async (request, viewerId) => {
         }) ?? null;
     }
 
-    let canOffer = false;
+    // ผู้ช่วยมีข้อเสนอที่ยังมีผลครบโควตาแล้ว: เสนอคำขอใหม่ไม่ได้จนกว่าข้อเสนอเดิมจะจบ
+    let offerLimitReached = false;
     if (!isOwner && !myOffer && isOpenForOffers(request)) {
+        const activeOfferCount = await helpRequestRepository.countActiveOffersByHelper(viewerId);
+        offerLimitReached = activeOfferCount >= HELP_LIMITS.maxActiveOffers;
+    }
+
+    let canOffer = false;
+    if (!isOwner && !myOffer && isOpenForOffers(request) && !offerLimitReached) {
         canOffer = true;
     }
 
@@ -176,6 +236,7 @@ const getViewerInfo = async (request, viewerId) => {
         is_accepted_helper: isAcceptedHelper,
         my_offer: myOffer,
         can_offer: canOffer,
+        offer_limit_reached: offerLimitReached,
         can_report_requester: canReportRequester,
         my_contact: myContact,
     };
@@ -201,9 +262,7 @@ const toOwnerOfferView = (offer, reportedIds) => {
     if (offer.offer_status === 'accepted') {
         contact = { phone: helper_phone, line_id: helper_line_id };
     }
-    // ก่อนรับ บอกแค่ว่าผู้ช่วยมีช่องทางติดต่อไหม (ยังไม่เปิดเผยค่าจริง)
-    const hasContact = Boolean(helper_phone || helper_line_id);
-    return { ...rest, contact, has_contact: hasContact, is_reported: reportedIds.includes(helper_id) };
+    return { ...rest, contact, is_reported: reportedIds.includes(helper_id) };
 };
 
 const getHelpRequestDetailService = async (helpRequestId, viewerId = null) => {
@@ -279,6 +338,19 @@ const createOfferService = async (helpRequestId, helperId, message) => {
         throw new AppError('คุณเสนอช่วยคำขอนี้ไปแล้ว', 409);
     }
 
+    // ผู้ช่วยต้องมีทั้งเบอร์โทรและ LINE ID ในโปรไฟล์ ผู้ขอจะได้ติดต่อกลับได้เสมอ
+    // (ผู้ขอไม่บังคับ เพราะอาจกำลังเดือดร้อน หลังรับข้อเสนอผู้ขอจะเห็นช่องทางของผู้ช่วยแล้วติดต่อไปเอง)
+    const helperContact = await helpRequestRepository.getUserContactFlags(helperId);
+    if (!helperContact.has_phone || !helperContact.has_line) {
+        throw new AppError('ต้องมีทั้งเบอร์โทรและ LINE ID ในโปรไฟล์ก่อนเสนอช่วย', 400);
+    }
+
+    // ผู้ช่วย 1 คนมีข้อเสนอที่ยังมีผลได้ไม่เกิน 5 คำขอพร้อมกัน
+    const activeOfferCount = await helpRequestRepository.countActiveOffersByHelper(helperId);
+    if (activeOfferCount >= HELP_LIMITS.maxActiveOffers) {
+        throw new AppError(`คุณเสนอช่วยไว้แล้ว ${HELP_LIMITS.maxActiveOffers} คำขอ รอผู้ขอตอบ หรือถอนข้อเสนอเดิมก่อน`, 409);
+    }
+
     let cleanMessage = null;
     if (message && message.trim()) {
         cleanMessage = message.trim();
@@ -352,8 +424,8 @@ const logStatusChange = async ({ helpRequestId, userId, message, statusAfter }, 
 // ตรวจช่องทางที่ผู้ขอเลือกแชร์ตอนรับข้อเสนอ
 // - เลือกได้เฉพาะช่องที่มีในโปรไฟล์
 // - ผู้ขอมีช่องทางติดต่อ: ต้องแชร์อย่างน้อย 1 ช่อง
-// - ผู้ขอไม่มีเลย: รับได้ ถ้าผู้ช่วยมีช่องทางติดต่อ (ผู้ขอจะเห็นแล้วติดต่อไปเอง)
-// - ไม่มีทั้งสองฝ่าย: รับไม่ได้ เพราะจะติดต่อกันไม่ได้เลย
+// - ผู้ขอไม่มีเลย: รับได้ (ผู้ช่วยต้องมีเบอร์ + LINE ตั้งแต่ตอนเสนอ ผู้ขอจะเห็นแล้วติดต่อไปเอง)
+// - กันไว้อีกชั้น: ข้อเสนอเก่าที่ส่งมาก่อนมีกฎนี้ ถ้าไม่มีทั้งสองฝ่าย รับไม่ได้
 const checkShareChoice = async ({ helpRequestId, helperId, sharePhone, shareLine }, client) => {
     const detail = await helpRequestRepository.getHelpRequestById(helpRequestId, client);
     if (sharePhone && !detail.requester_phone) {
@@ -478,6 +550,12 @@ const resolveRequest = async ({ request, userId }, client) => {
         message: 'ผู้ขอได้รับความช่วยเหลือแล้ว',
         statusAfter: 'resolved',
     }, client);
+
+    // ผู้ช่วยช่วยสำเร็จ: คำนวณคะแนนความน่าเชื่อถือของผู้ช่วยใหม่ทันที
+    const acceptedOffer = await helpRequestRepository.findAcceptedOffer(request.help_request_id, client);
+    if (acceptedOffer) {
+        await trustScoreRepository.refreshTrustScore(acceptedOffer.helper_id, client);
+    }
 };
 
 // ยกเลิกคำขอ: ได้ทั้งตอนรอ และตอนมีผู้ช่วยแล้ว ข้อเสนอที่ยังรอจะถูกปฏิเสธทั้งหมด

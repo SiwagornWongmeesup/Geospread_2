@@ -14,6 +14,7 @@ const {
 } = require('../validators/userValidator');
 const authMiddleware = require('../middlewares/authMiddleware');
 const checkRole = require('../middlewares/checkRole');
+const uploadAvatar = require('../middlewares/uploadAvatar');
 
 // ---------------------------------------------------------------------------
 // Public Routes (ไม่ต้อง login)
@@ -49,6 +50,12 @@ router.get('/me', authMiddleware, getMyProfileValidator, userController.getMyPro
 
 // PATCH /users/me — แก้ข้อมูลส่วนตัว (ชื่อ นามสกุล เบอร์ LINE ID Instagram) ของผู้ใช้ที่ล็อกอินอยู่
 router.patch('/me', authMiddleware, updateMyProfileValidator, userController.updateMyProfile);
+
+// PUT /users/me/avatar — เปลี่ยนรูปโปรไฟล์ (multipart ช่อง avatar: JPG/PNG/WebP ไม่เกิน 2 MB เก็บบน Cloudinary)
+router.put('/me/avatar', authMiddleware, uploadAvatar, userController.updateMyAvatar);
+
+// DELETE /users/me/avatar — ลบรูปโปรไฟล์
+router.delete('/me/avatar', authMiddleware, userController.removeMyAvatar);
 
 // GET /users/:id — ดูข้อมูลผู้ใช้ตาม ID (ต้อง login)
 router.get('/:id', authMiddleware, getUserByIdValidator, userController.getUserById);

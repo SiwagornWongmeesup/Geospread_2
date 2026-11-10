@@ -10,6 +10,7 @@ import VueEasyLightbox from 'vue-easy-lightbox'
 import LoginRequiredNotice from '~/components/common/LoginRequiredNotice.vue'
 import HelpContactCard from '~/components/request-help/HelpContactCard.vue'
 import EmergencyCallStrip from '~/components/common/EmergencyCallStrip.vue'
+import MapboxMap from '~/components/map/MapboxMap.vue'
 import HelpOwnerPanel from '~/components/request-help/HelpOwnerPanel.vue'
 import HelpReportDialog from '~/components/request-help/HelpReportDialog.vue'
 import { getApiErrorMessage } from '~/utils/apiError'
@@ -151,6 +152,34 @@ const placeLabel = computed(() => {
   }
   return getPlaceLabel(requestPlace.value)
 })
+// ---- แผนที่ตำแหน่งคำขอ ----
+// พิกัดมาจาก backend แล้ว: เจ้าของ/ผู้ช่วยที่ได้รับเลือกได้พิกัดจริง คนอื่นได้พิกัดคร่าวๆ
+const hasMapLocation = computed(() => {
+  if (!requestPlace.value) {
+    return false
+  }
+  return Number.isFinite(requestPlace.value.lat) && Number.isFinite(requestPlace.value.lng)
+})
+const mapLocation = computed(() => {
+  if (!hasMapLocation.value) {
+    return null
+  }
+  return { lat: requestPlace.value.lat, lng: requestPlace.value.lng }
+})
+const mapCenter = computed(() => {
+  if (!hasMapLocation.value) {
+    return undefined
+  }
+  return [requestPlace.value.lng, requestPlace.value.lat]
+})
+// ตำแหน่งคร่าวๆ ซูมออกหน่อย ไม่ให้ดูเหมือนชี้บ้านหลังใดหลังหนึ่ง
+const mapZoom = computed(() => {
+  if (request.value?.location_is_approximate) {
+    return 13
+  }
+  return 15
+})
+
 watch(requestPlace, (place) => {
   if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng)) {
     loadPlaceNames([place])
@@ -216,13 +245,27 @@ const sendOffer = async () => {
   }
 }
 
-// ผู้ช่วยยังไม่มีเบอร์และ LINE ในโปรไฟล์: ผู้ขอจะติดต่อกลับไม่ได้ ต้องเตือนให้เพิ่ม
-const helperHasNoContact = computed(() => {
+// ผู้ช่วยต้องมีทั้งเบอร์โทรและ LINE ID ในโปรไฟล์ถึงจะเสนอช่วยได้ (backend เช็คซ้ำอีกชั้น)
+// คืนรายการช่องที่ยังขาด เช่น ['phone', 'line'] / ครบแล้วคืน []
+const missingHelperContact = computed(() => {
   const myContact = viewer.value.my_contact
   if (!myContact || viewer.value.is_owner) {
-    return false
+    return []
   }
-  return !myContact.has_phone && !myContact.has_line
+  const missing = []
+  if (!myContact.has_phone) {
+    missing.push('phone')
+  }
+  if (!myContact.has_line) {
+    missing.push('line')
+  }
+  return missing
+})
+
+// ข้อความบอกว่าขาดอะไร เช่น "เบอร์โทรและ LINE ID"
+const missingContactText = computed(() => {
+  const labels = missingHelperContact.value.map((field) => t(`helpDetail.contactField.${field}`))
+  return labels.join(t('helpDetail.and'))
 })
 
 // ---- ถอนข้อเสนอ (ผู้ช่วย) ต้องกดยืนยันอีกครั้ง ----
@@ -347,39 +390,47 @@ watch(helpRequestId, loadRequest)
       </section>
 
       <div v-else-if="request" class="help-detail">
-        <!-- ===== หัว: ประเภท สถานะ จำนวนคน ผู้ขอ เวลา สถานที่ ===== -->
-        <header class="help-detail__hero help-detail__card">
+        <!-- ===== หัว: ต้องการอะไร + ข้อมูลสำคัญ 4 อย่าง (กี่คน ใครขอ เมื่อไหร่ ที่ไหน) ===== -->
+        <header class="help-detail__hero help-detail__card" :class="`help-detail__hero--${statusKey}`">
           <div class="help-detail__title-row">
             <span class="help-detail__icon" aria-hidden="true"><img :src="requestIcon" alt=""></span>
-            <div>
+            <div class="help-detail__title-text">
               <span class="help-detail__status" :class="`help-detail__status--${statusKey}`">{{ t(`helpDetail.status.${statusKey}`) }}</span>
               <h1>{{ requestTitle }}</h1>
             </div>
           </div>
 
-          <p class="help-detail__people">{{ t('help.peopleNeedHelp', { count: request.people_count }) }}</p>
-
-          <div class="help-detail__byline">
-            <span class="help-detail__avatar" aria-hidden="true">{{ requesterInitial }}</span>
-            <strong>{{ requesterName }}</strong>
-            <span class="help-detail__dot" aria-hidden="true">•</span>
-            <time :datetime="request.created_at" :title="formatDateTime(request.created_at)">
-              {{ t('helpDetail.requestedAt', { time: formatRelativeTime(request.created_at, t) }) }}
-            </time>
-            <span class="help-detail__dot" aria-hidden="true">•</span>
-            <span class="help-detail__place">
-              <img src="/icons/Location.svg" alt="" aria-hidden="true">
-              {{ placeLabel }}
-            </span>
-            <span v-if="request.location_is_approximate" class="help-detail__approx" :title="t('helpDetail.approxLocationHint')">
-              {{ t('helpDetail.approxLocation') }}
-            </span>
-          </div>
+          <dl class="help-detail__facts">
+            <div class="help-detail__fact help-detail__fact--people">
+              <dt>{{ t('helpDetail.factPeople') }}</dt>
+              <dd><strong>{{ request.people_count }}</strong> {{ t('helpDetail.peopleUnit') }}</dd>
+            </div>
+            <div class="help-detail__fact">
+              <dt>{{ t('helpDetail.factRequester') }}</dt>
+              <dd class="help-detail__requester">
+                <span class="help-detail__avatar" aria-hidden="true">{{ requesterInitial }}</span>
+                <span>{{ requesterName }}</span>
+              </dd>
+            </div>
+            <div class="help-detail__fact">
+              <dt>{{ t('helpDetail.factTime') }}</dt>
+              <dd>
+                <time :datetime="request.created_at" :title="formatDateTime(request.created_at)">{{ formatRelativeTime(request.created_at, t) }}</time>
+              </dd>
+            </div>
+            <div class="help-detail__fact">
+              <dt>{{ t('helpDetail.factPlace') }}</dt>
+              <dd>
+                {{ placeLabel }}
+                <span v-if="request.location_is_approximate" class="help-detail__approx">{{ t('helpDetail.approxLocation') }}</span>
+              </dd>
+            </div>
+          </dl>
         </header>
 
         <!-- ===== กล่องเสนอช่วย / ข้อเสนอ (จอคอมอยู่คอลัมน์ขวา มือถืออยู่ต่อจากหัว) ===== -->
         <aside ref="offerBox" class="help-detail__panel help-detail__card" :aria-label="t('helpDetail.panelLabel')">
-          <h2>{{ t('helpDetail.offersTitle') }}</h2>
+          <h2>{{ viewer.is_owner ? t('helpDetail.offersTitleOwner') : t('helpDetail.offersTitle') }}</h2>
           <p class="help-detail__offer-count">
             <template v-if="request.offer_count > 0">{{ t('help.offersCount', { count: request.offer_count }) }}</template>
             <template v-else>{{ t('help.noOffersYet') }}</template>
@@ -394,8 +445,8 @@ watch(helpRequestId, loadRequest)
             @report="openReportHelper"
           />
 
-          <!-- ยังไม่เข้าสู่ระบบ -->
-          <template v-else-if="!viewer.is_logged_in">
+          <!-- ยังไม่เข้าสู่ระบบ และคำขอยังรอความช่วยเหลือ (ปิดแล้วไม่ต้องชวนล็อกอิน) -->
+          <template v-else-if="!viewer.is_logged_in && statusKey === 'pending'">
             <p class="help-detail__hint">{{ t('help.exactLocationHidden') }}</p>
             <LoginRequiredNotice :message="t('helpDetail.loginToOffer')" :redirect="loginRedirect" />
           </template>
@@ -434,10 +485,6 @@ watch(helpRequestId, loadRequest)
             <template v-if="viewer.my_offer.offer_status === 'pending'">
               <p class="help-detail__notice" role="status">{{ t('helpDetail.yourOfferPending') }}</p>
               <p v-if="viewer.my_offer.message" class="help-detail__quote">“{{ viewer.my_offer.message }}”</p>
-              <p v-if="helperHasNoContact" class="help-detail__notice help-detail__notice--warn">
-                {{ t('helpDetail.selfNoContact') }}
-                <NuxtLink to="/profile">{{ t('helpDetail.addContact') }}</NuxtLink>
-              </p>
               <div v-if="isConfirmingWithdraw" class="help-detail__confirm">
                 <p>{{ t('helpDetail.confirmWithdraw') }}</p>
                 <div class="help-detail__row">
@@ -453,6 +500,21 @@ watch(helpRequestId, loadRequest)
             <p v-else class="help-detail__notice help-detail__notice--muted" role="status">{{ myOfferClosedText }}</p>
           </template>
 
+          <!-- เสนอช่วยไว้ครบ 5 คำขอแล้ว: ต้องรอข้อเสนอเดิมจบ หรือถอนก่อน -->
+          <div v-else-if="viewer.offer_limit_reached" class="help-detail__needs-contact">
+            <p class="help-detail__notice help-detail__notice--warn">{{ t('helpDetail.offerLimitReached', { max: 5 }) }}</p>
+            <NuxtLink to="/profile" class="help-detail__button help-detail__button--wide">{{ t('helpDetail.viewMyOffers') }}</NuxtLink>
+          </div>
+
+          <!-- จะเสนอช่วยได้ ต้องมีทั้งเบอร์และ LINE ในโปรไฟล์ก่อน -->
+          <div v-else-if="viewer.can_offer && missingHelperContact.length" class="help-detail__needs-contact">
+            <p class="help-detail__notice help-detail__notice--warn">{{ t('helpDetail.offerNeedsContact', { fields: missingContactText }) }}</p>
+            <p class="help-detail__hint">{{ t('helpDetail.offerNeedsContactWhy') }}</p>
+            <NuxtLink to="/profile" class="help-detail__button help-detail__button--primary help-detail__button--wide">
+              {{ t('helpDetail.goAddContact') }}
+            </NuxtLink>
+          </div>
+
           <!-- เสนอช่วยได้ -->
           <form v-else-if="viewer.can_offer" class="help-detail__offer-form" @submit.prevent="sendOffer">
             <label>
@@ -465,11 +527,7 @@ watch(helpRequestId, loadRequest)
                 :placeholder="t('helpDetail.offerMessagePlaceholder')"
               ></textarea>
             </label>
-            <p v-if="helperHasNoContact" class="help-detail__notice help-detail__notice--warn">
-              {{ t('helpDetail.selfNoContact') }}
-              <NuxtLink to="/profile">{{ t('helpDetail.addContact') }}</NuxtLink>
-            </p>
-            <p v-else class="help-detail__hint">{{ t('helpDetail.offerContactNote') }}</p>
+            <p class="help-detail__hint">{{ t('helpDetail.offerContactNote') }}</p>
             <p class="help-detail__hint help-detail__hint--strong">{{ t('helpDetail.noChargeRule') }}</p>
             <button type="submit" class="help-detail__button help-detail__button--primary help-detail__button--wide" :disabled="isSendingOffer">
               {{ isSendingOffer ? t('helpDetail.sendingOffer') : t('help.offerHelp') }}
@@ -490,33 +548,46 @@ watch(helpRequestId, loadRequest)
           <EmergencyCallStrip class="help-detail__hotlines" />
         </aside>
 
-        <!-- ===== รายละเอียด ===== -->
-        <section class="help-detail__body help-detail__card" aria-labelledby="help-description-title">
-          <h2 id="help-description-title">{{ t('helpDetail.descriptionTitle') }}</h2>
-          <p class="help-detail__description">{{ request.description }}</p>
-        </section>
+        <!-- ===== เนื้อหา: รายละเอียด → รูป → ตำแหน่ง อยู่ในการ์ดเดียว แบ่งด้วยเส้นคั่น ===== -->
+        <article class="help-detail__body help-detail__card">
+          <section class="help-detail__section" aria-labelledby="help-description-title">
+            <h2 id="help-description-title">{{ t('helpDetail.descriptionTitle') }}</h2>
+            <p class="help-detail__description">{{ request.description }}</p>
+          </section>
 
-        <!-- ===== รูป (กดแล้วเปิดเต็มจอ) ===== -->
-        <section class="help-detail__media help-detail__card" aria-labelledby="help-media-title">
-          <div class="help-detail__media-heading">
-            <h2 id="help-media-title">{{ t('helpDetail.photosTitle') }}</h2>
-            <span v-if="imageUrls.length">{{ t('helpDetail.photoCount', { count: imageUrls.length }) }}</span>
-          </div>
-          <p v-if="!imageUrls.length" class="help-detail__empty">{{ t('helpDetail.noPhotos') }}</p>
-          <div v-else class="help-detail__photos" :class="`help-detail__photos--${Math.min(imageUrls.length, 3)}`">
-            <button
-              v-for="(url, index) in imageUrls.slice(0, 3)"
-              :key="url"
-              type="button"
-              class="help-detail__photo"
-              :aria-label="t('reportDetail.imageOf', { index: index + 1, total: imageUrls.length })"
-              @click="openImageLightbox(index)"
-            >
-              <img :src="url" :alt="t('helpDetail.photoAlt', { index: index + 1 })">
-              <span v-if="index === 2 && imageUrls.length > 3" class="help-detail__more">+ {{ imageUrls.length - 3 }}</span>
-            </button>
-          </div>
-        </section>
+          <!-- ===== รูป (กดแล้วเปิดเต็มจอ) ไม่มีรูปก็ไม่ต้องแสดงส่วนนี้ ===== -->
+          <section v-if="imageUrls.length" class="help-detail__section" aria-labelledby="help-media-title">
+            <div class="help-detail__media-heading">
+              <h2 id="help-media-title">{{ t('helpDetail.photosTitle') }}</h2>
+              <span>{{ t('helpDetail.photoCount', { count: imageUrls.length }) }}</span>
+            </div>
+            <div class="help-detail__photos" :class="`help-detail__photos--${Math.min(imageUrls.length, 3)}`">
+              <button
+                v-for="(url, index) in imageUrls.slice(0, 3)"
+                :key="url"
+                type="button"
+                class="help-detail__photo"
+                :aria-label="t('reportDetail.imageOf', { index: index + 1, total: imageUrls.length })"
+                @click="openImageLightbox(index)"
+              >
+                <img :src="url" :alt="t('helpDetail.photoAlt', { index: index + 1 })">
+                <span v-if="index === 2 && imageUrls.length > 3" class="help-detail__more">+ {{ imageUrls.length - 3 }}</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- ===== ตำแหน่งบนแผนที่ (คนทั่วไปเห็นตำแหน่งคร่าวๆ ~500 ม.) ===== -->
+          <section v-if="hasMapLocation" class="help-detail__section" aria-labelledby="help-location-title">
+            <div class="help-detail__media-heading">
+              <h2 id="help-location-title">{{ t('helpDetail.locationTitle') }}</h2>
+              <span>{{ placeLabel }}</span>
+            </div>
+            <div class="help-detail__map">
+              <MapboxMap :center="mapCenter" :zoom="mapZoom" :editable-location="mapLocation" :show-popup="false" />
+            </div>
+            <p v-if="request.location_is_approximate" class="help-detail__hint">{{ t('helpDetail.approxLocationHint') }}</p>
+          </section>
+        </article>
       </div>
     </div>
 
@@ -564,7 +635,7 @@ watch(helpRequestId, loadRequest)
 }
 
 .help-detail-page__content {
-  width: min(1180px, 100%);
+  width: min(1280px, 100%);
   margin: 0 auto;
 }
 
@@ -626,31 +697,38 @@ watch(helpRequestId, loadRequest)
   cursor: pointer;
 }
 
-/* ===== โครงหน้า: จอคอม 2 คอลัมน์ (เนื้อหา | กล่องเสนอช่วย) มือถือเรียงลงมา ===== */
+/* ===== โครงหน้า: จอคอม 2 คอลัมน์ (เนื้อหา | กล่องเสนอช่วย) มือถือเรียงลงมา =====
+   แถวที่ 2 เป็น 1fr: กล่องขวาสูงเท่าไหร่ ความสูงที่เหลือไปอยู่ใต้เนื้อหา ไม่ไปถ่างช่องว่างระหว่างการ์ดซ้าย */
 .help-detail {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-rows: auto 1fr;
   grid-template-areas:
     'hero panel'
-    'body panel'
-    'media panel';
-  align-items: start;
-  gap: 16px 20px;
+    'body panel';
+  gap: 16px 24px;
   margin-top: 12px;
 }
 
-.help-detail__hero { grid-area: hero; }
-.help-detail__body { grid-area: body; }
-.help-detail__media { grid-area: media; }
+.help-detail__hero {
+  grid-area: hero;
+  align-self: start;
+}
+
+.help-detail__body {
+  grid-area: body;
+  align-self: start;
+}
 
 .help-detail__panel {
   position: sticky;
   top: 16px;
   grid-area: panel;
+  align-self: start;
 }
 
 .help-detail__card {
-  padding: 24px 28px;
+  padding: 28px 32px;
   border: 1px solid var(--gs-line);
   border-radius: var(--gs-radius);
   background: var(--gs-surface);
@@ -661,48 +739,73 @@ watch(helpRequestId, loadRequest)
   color: var(--gs-ink);
   font-size: 18px;
   font-weight: 700;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 /* ---- หัว ---- */
+.help-detail__hero {
+  display: grid;
+  gap: 24px;
+}
+
 .help-detail__title-row {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: center;
+  gap: 18px;
+}
+
+.help-detail__title-text {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
 }
 
 .help-detail__icon {
   display: grid;
   flex: 0 0 auto;
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 18px;
   background: var(--gs-help-tint);
 }
 
 .help-detail__icon img {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
 }
 
+/* ภาษาไทยมีวรรณยุกต์ซ้อนด้านบน ต้องให้บรรทัดสูงพอ ชื่อยาวให้ขึ้นบรรทัดใหม่ */
 .help-detail__title-row h1 {
-  /* ภาษาไทยมีวรรณยุกต์ซ้อนด้านบน ต้องให้บรรทัดสูงพอ ชื่อยาวให้ขึ้นบรรทัดใหม่ */
-  margin: 6px 0 0;
+  margin: 0;
   color: var(--gs-ink);
-  font-size: clamp(26px, 3.2vw, 36px);
+  font-size: clamp(26px, 2.8vw, 34px);
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.35;
+  line-height: 1.3;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .help-detail__status {
-  display: inline-block;
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
+  line-height: 1.3;
+}
+
+/* จุดสีหน้าสถานะ: รอความช่วยเหลือ = กะพริบเบาๆ ให้รู้ว่ายังต้องการคน */
+.help-detail__status::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
 }
 
 .help-detail__status--pending { background: var(--gs-pending-tint); color: var(--gs-pending); }
@@ -712,70 +815,161 @@ watch(helpRequestId, loadRequest)
 .help-detail__status--cancelled,
 .help-detail__status--expired { background: var(--gs-surface-sunken); color: var(--gs-muted); }
 
-.help-detail__people {
-  margin: 16px 0 0;
-  color: var(--gs-help);
-  font-size: 17px;
-  font-weight: 700;
+.help-detail__status--pending::before {
+  animation: help-status-pulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
-.help-detail__byline {
+@keyframes help-status-pulse {
+  0% { box-shadow: 0 0 0 0 currentColor; }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .help-detail__status--pending::before {
+    animation: none;
+  }
+}
+
+/* ข้อมูลสำคัญ 4 ช่อง: กี่คน | ใครขอ | เมื่อไหร่ | ที่ไหน (ขนาดตามความกว้างของการ์ด) */
+.help-detail__hero {
+  container-type: inline-size;
+}
+
+.help-detail__facts {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.5fr);
+  margin: 0;
+  border-radius: var(--gs-radius-sm);
+  background: var(--gs-paper);
+}
+
+.help-detail__fact {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 18px;
+}
+
+.help-detail__fact + .help-detail__fact {
+  border-left: 1px solid var(--gs-line);
+}
+
+.help-detail__fact dt {
+  color: var(--gs-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.help-detail__fact dd {
+  margin: 0;
+  color: var(--gs-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* จำนวนคน: ข้อมูลที่ผู้ช่วยต้องรู้ก่อน จึงตัวใหญ่สุดในแถบ */
+.help-detail__fact--people dd {
+  color: var(--gs-help);
+}
+
+.help-detail__fact--people strong {
+  font-size: 30px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.help-detail__requester {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 16px;
-  color: var(--gs-muted);
-  font-size: 14px;
 }
 
 .help-detail__avatar {
   display: grid;
-  width: 36px;
-  height: 36px;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
   place-items: center;
   border-radius: 50%;
   background: var(--gs-action-tint);
   color: var(--gs-action);
+  font-size: 13px;
   font-weight: 700;
 }
 
-.help-detail__byline strong {
-  color: var(--gs-ink);
+/* การ์ดแคบ: 4 ช่องเป็น 2x2 */
+@container (max-width: 640px) {
+  .help-detail__facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .help-detail__fact + .help-detail__fact {
+    border-left: 0;
+  }
+
+  .help-detail__fact:nth-child(even) {
+    border-left: 1px solid var(--gs-line);
+  }
+
+  .help-detail__fact:nth-child(n + 3) {
+    border-top: 1px solid var(--gs-line);
+  }
 }
 
-.help-detail__dot {
-  color: var(--gs-line-strong);
+/* ---- เนื้อหา: แต่ละส่วนคั่นด้วยเส้น ---- */
+.help-detail__body {
+  display: grid;
 }
 
-.help-detail__place {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.help-detail__section {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 
-.help-detail__place img {
-  width: 16px;
-  height: 16px;
+.help-detail__section + .help-detail__section {
+  margin-top: 28px;
+  padding-top: 28px;
+  border-top: 1px solid var(--gs-line);
 }
 
-/* ---- รายละเอียด ---- */
 .help-detail__description {
   max-width: 70ch;
-  margin: 12px 0 0;
+  margin: 0;
   color: var(--gs-ink-2);
-  font-size: 16px;
-  line-height: 1.75;
+  font-size: 17px;
+  line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* แผนที่ตำแหน่ง: แสดงหมุดอย่างเดียว ลากไม่ได้ */
+.help-detail__map {
+  overflow: hidden;
+  height: 280px;
+  border: 1px solid var(--gs-line);
+  border-radius: var(--gs-radius-sm);
+  background: var(--gs-surface-sunken);
+}
+
+.help-detail__map > * {
+  width: 100%;
+  height: 100%;
 }
 
 /* ---- รูป ---- */
 .help-detail__media-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 
 .help-detail__media-heading span {
@@ -787,7 +981,6 @@ watch(helpRequestId, loadRequest)
   display: grid;
   grid-auto-rows: 180px;
   gap: 8px;
-  margin-top: 14px;
 }
 
 .help-detail__photos--1 { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 320px; }
@@ -880,7 +1073,8 @@ watch(helpRequestId, loadRequest)
   font-size: 14px;
 }
 
-.help-detail__offer-form {
+.help-detail__offer-form,
+.help-detail__needs-contact {
   display: grid;
   gap: 10px;
 }
@@ -1089,11 +1283,11 @@ watch(helpRequestId, loadRequest)
 @media (max-width: 960px) {
   .help-detail {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     grid-template-areas:
       'hero'
       'panel'
-      'body'
-      'media';
+      'body';
   }
 
   .help-detail__panel {
@@ -1111,13 +1305,43 @@ watch(helpRequestId, loadRequest)
   }
 
   .help-detail__icon {
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
   }
 
   .help-detail__icon img {
     width: 26px;
     height: 26px;
+  }
+
+  .help-detail__hero {
+    gap: 18px;
+  }
+
+  .help-detail__title-row {
+    gap: 14px;
+  }
+
+  .help-detail__fact {
+    padding: 12px 14px;
+  }
+
+  .help-detail__fact--people strong {
+    font-size: 26px;
+  }
+
+  .help-detail__section + .help-detail__section {
+    margin-top: 22px;
+    padding-top: 22px;
+  }
+
+  .help-detail__description {
+    font-size: 16px;
+  }
+
+  .help-detail__map {
+    height: 220px;
   }
 
   .help-detail__photos--1 { grid-auto-rows: 220px; }

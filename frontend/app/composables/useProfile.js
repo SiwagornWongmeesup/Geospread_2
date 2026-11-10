@@ -3,33 +3,18 @@
 // ข้อมูลส่วนตัวของผู้ใช้ที่ล็อกอินอยู่ (หน้าโปรไฟล์)
 // - ข้อมูลจริงมาจาก GET /users/me (ชื่อ อีเมล เบอร์ คะแนน สถานะอีเมล วันที่สมัคร จำนวนรายงาน)
 // - กดบันทึก: ชื่อ นามสกุล เบอร์ LINE ID Instagram ส่งไปที่ PATCH /users/me (เก็บในฐานข้อมูล)
-// - รูปโปรไฟล์ยังไม่มี API อัปโหลด จึงเก็บไว้ใน localStorage ของเครื่องนี้อย่างเดียว
+// - รูปโปรไฟล์: อัปโหลดไปที่ PUT /users/me/avatar (เก็บบน Cloudinary, URL อยู่ใน tb_users.profile)
+//   ลบรูปด้วย DELETE /users/me/avatar
 // - อีเมลแก้ที่นี่ไม่ได้ (ต้องมีขั้นยืนยันอีเมลใหม่ก่อน)
-// TODO: เมื่อมี API อัปโหลดรูปโปรไฟล์ ให้ส่งรูปไปที่ API แทน localStorage
 // -------------------------------------------------------------------------
 
-const STORAGE_KEY = 'geospread-profile-edits'
-
-// ช่องที่ยังเก็บในเครื่องนี้อย่างเดียว (ยังไม่มี API)
-const LOCAL_ONLY_FIELDS = ['avatarUrl']
-
-const readStoredEdits = () => {
+// เดิมรูปโปรไฟล์เก็บใน localStorage (ยังไม่มี API) ตอนนี้ไม่ใช้แล้ว ลบทิ้ง จะได้ไม่เอารูปเก่ามาทับรูปจริง
+const OLD_STORAGE_KEY = 'geospread-profile-edits'
+const clearOldStoredEdits = () => {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    if (!saved) {
-      return null
-    }
-    return JSON.parse(saved)
+    localStorage.removeItem(OLD_STORAGE_KEY)
   } catch {
-    return null
-  }
-}
-
-const writeStoredEdits = (edits) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(edits))
-  } catch {
-    // เก็บไม่ได้ (เช่น โหมดไม่ระบุตัวตน หรือรูปใหญ่เกินพื้นที่) ข้อมูลยังอยู่จนกว่าจะรีเฟรช
+    // เข้าถึง localStorage ไม่ได้ (เช่น โหมดไม่ระบุตัวตน) ไม่เป็นไร
   }
 }
 
@@ -48,6 +33,8 @@ const toProfile = (user, isLoaded) => {
     avatarUrl: user.profile ?? null,
     role: user.role ?? 'user',
     trustScore: user.trust_score ?? null,
+    // ที่มาของคะแนน (จำนวนครั้งที่ช่วยสำเร็จ รายงานที่ยืนยัน ฯลฯ) จาก GET /users/me
+    trustBreakdown: user.trust_breakdown ?? null,
     emailVerified: user.email_verified === true,
     createdAt: user.created_at ?? null,
     reports: {
@@ -73,36 +60,6 @@ export const useProfile = () => {
     return saved?.user ?? saved ?? null
   }
 
-  // เอารูปโปรไฟล์ที่เคยเลือกไว้ในเครื่องนี้ (ของบัญชีเดียวกัน) มาใส่
-  // ใช้เฉพาะช่องใน LOCAL_ONLY_FIELDS ช่องอื่นต้องมาจากฐานข้อมูลเสมอ
-  // (เครื่องที่เคยเก็บชื่อ/เบอร์ไว้ตอนยังไม่มี API จะไม่เอาค่าเก่านั้นมาทับ)
-  const applyStoredEdits = (baseProfile) => {
-    const stored = readStoredEdits()
-    if (!stored || stored.owner !== baseProfile.id) {
-      return baseProfile
-    }
-
-    const result = { ...baseProfile }
-    for (const field of LOCAL_ONLY_FIELDS) {
-      if (field in stored.edits) {
-        result[field] = stored.edits[field]
-      }
-    }
-    return result
-  }
-
-  // เก็บรูปโปรไฟล์ไว้ในเครื่องนี้
-  const saveLocalOnlyFields = (changes) => {
-    const edits = {}
-    for (const field of LOCAL_ONLY_FIELDS) {
-      if (field in changes) {
-        edits[field] = changes[field]
-      }
-    }
-    writeStoredEdits({ owner: profile.value.id, edits })
-    return edits
-  }
-
   const loadProfile = async () => {
     const user = cookieUser()
     if (!user) {
@@ -125,7 +82,8 @@ export const useProfile = () => {
       const response = await $fetch(`${config.public.apiBase}/users/me`, {
         headers: { Authorization: `Bearer ${getToken()}` },
       })
-      profile.value = applyStoredEdits(toProfile(response.data, true))
+      clearOldStoredEdits()
+      profile.value = toProfile(response.data, true)
     } catch (error) {
       // โหลดไม่สำเร็จ: ยังแสดงข้อมูลจาก cookie ต่อ ไม่แต่งข้อมูลอื่นขึ้นมาเอง
       console.error('Unable to load profile', error)
@@ -146,6 +104,10 @@ export const useProfile = () => {
     if (error?.statusCode === 401) {
       return t('profilePage.errors.sessionExpired')
     }
+    // error อื่นจาก backend เช่น "รูปโปรไฟล์ต้องมีขนาดไม่เกิน 2 MB"
+    if (error?.data?.message) {
+      return error.data.message
+    }
     return t('profilePage.errors.saveFailed')
   }
 
@@ -155,6 +117,22 @@ export const useProfile = () => {
       return changes[field]
     }
     return profile.value[field]
+  }
+
+  // ส่งรูปโปรไฟล์ไป API (คืนคำตอบของ API หรือ null ถ้าไม่ได้เปลี่ยนรูป)
+  const saveAvatar = async (changes) => {
+    const avatarApi = `${config.public.apiBase}/users/me/avatar`
+    const headers = { Authorization: `Bearer ${getToken()}` }
+    if (changes.avatarFile) {
+      const formData = new FormData()
+      formData.append('avatar', changes.avatarFile)
+      return $fetch(avatarApi, { method: 'PUT', headers, body: formData })
+    }
+    const hadAvatar = Boolean(profile.value?.avatarUrl)
+    if ('avatarUrl' in changes && !changes.avatarUrl && hadAvatar) {
+      return $fetch(avatarApi, { method: 'DELETE', headers })
+    }
+    return null
   }
 
   // changes: ช่องจากฟอร์มแก้ไข คืน true ถ้าบันทึกสำเร็จ
@@ -175,9 +153,13 @@ export const useProfile = () => {
         body,
       })
 
-      // ข้อมูลล่าสุดจากฐานข้อมูล + รูปโปรไฟล์ที่เก็บในเครื่อง
-      const localEdits = saveLocalOnlyFields(changes)
-      profile.value = { ...toProfile(response.data, true), ...localEdits }
+      // รูปโปรไฟล์: เลือกรูปใหม่ = อัปโหลด, กดลบรูป = ลบ, ไม่ได้แตะ = ไม่ต้องทำอะไร
+      const avatarResponse = await saveAvatar(changes)
+      let latest = response.data
+      if (avatarResponse) {
+        latest = avatarResponse.data
+      }
+      profile.value = toProfile(latest, true)
       return true
     } catch (error) {
       console.error('Unable to save profile', error)

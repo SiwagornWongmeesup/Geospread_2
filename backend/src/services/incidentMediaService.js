@@ -59,7 +59,52 @@ const deleteIncidentMedia = async (media) => {
     });
 };
 
+// โฟลเดอร์รูปโปรไฟล์บน Cloudinary
+const AVATAR_FOLDER = 'geospread/avatars';
+
+// อัปโหลดรูปโปรไฟล์: ตัดเป็นสี่เหลี่ยมจัตุรัส 400x400 (เน้นใบหน้า) ไฟล์จะเล็กและโหลดเร็ว
+// ชนิดไฟล์ตรวจไว้แล้วที่ middleware uploadAvatar (JPG, PNG, WebP)
+const uploadAvatarImage = async (file) => {
+    if (!file) return null;
+
+    if (!isCloudinaryConfigured()) {
+        throw new AppError('ระบบอัปโหลดไฟล์ยังไม่ได้ตั้งค่า', 503);
+    }
+
+    const result = await new Promise((resolve, reject) => {
+        const stream = cloudinary.uploader.upload_stream(
+            {
+                folder: AVATAR_FOLDER,
+                resource_type: 'image',
+                unique_filename: true,
+                transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }],
+            },
+            (error, uploadResult) => {
+                if (error) return reject(error);
+                return resolve(uploadResult);
+            },
+        );
+
+        stream.end(file.buffer);
+    });
+
+    return { media_url: result.secure_url, public_id: result.public_id };
+};
+
+// ลบรูปโปรไฟล์เก่าจาก URL (ลบเฉพาะรูปในโฟลเดอร์รูปโปรไฟล์ของเราเท่านั้น)
+// URL เช่น https://res.cloudinary.com/<cloud>/image/upload/v123/geospread/avatars/abc.jpg
+const deleteAvatarByUrl = async (url) => {
+    if (!url || !isCloudinaryConfigured()) return;
+
+    const match = String(url).match(/\/upload\/(?:[^/]+\/)*?(?:v\d+\/)?(geospread\/avatars\/[^.]+)\.\w+$/);
+    if (!match) return;
+
+    await cloudinary.uploader.destroy(match[1], { resource_type: 'image', invalidate: true });
+};
+
 module.exports = {
     uploadIncidentMedia,
     deleteIncidentMedia,
+    uploadAvatarImage,
+    deleteAvatarByUrl,
 };

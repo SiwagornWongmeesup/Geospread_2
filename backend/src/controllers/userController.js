@@ -35,6 +35,26 @@ const updateMyProfile = async (req, res, next) => {
     }
 };
 
+// PUT /users/me/avatar — เปลี่ยนรูปโปรไฟล์ (multer ใส่ไฟล์ไว้ใน req.file)
+const updateMyAvatar = async (req, res, next) => {
+    try {
+        const profile = await userService.updateMyAvatar(req.user.id, req.file);
+        res.status(200).json({ success: true, message: 'เปลี่ยนรูปโปรไฟล์แล้ว', data: profile });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// DELETE /users/me/avatar — ลบรูปโปรไฟล์
+const removeMyAvatar = async (req, res, next) => {
+    try {
+        const profile = await userService.removeMyAvatar(req.user.id);
+        res.status(200).json({ success: true, message: 'ลบรูปโปรไฟล์แล้ว', data: profile });
+    } catch (error) {
+        next(error);
+    }
+};
+
 const getUserById = async (req, res, next) => {
     try {
         const user = await userService.getUserById(req.params.id);
@@ -122,6 +142,8 @@ module.exports = {
     getUserById,
     getMyProfile,
     updateMyProfile,
+    updateMyAvatar,
+    removeMyAvatar,
     createUser,
     loginUser,
     verifyEmail,

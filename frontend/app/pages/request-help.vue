@@ -13,6 +13,18 @@
         redirect="/request-help"
       />
 
+      <!-- ส่งคำขอครบโควตาแล้ว: บอกเหตุผลและพาไปคำขอเดิม (สายด่วนยังโทรได้จากแถบด้านล่าง) -->
+      <p v-else-if="quotaMessage" class="request-page__contact-warning" role="alert">
+        {{ quotaMessage }}
+        <NuxtLink to="/profile">{{ t('requestHelp.viewMyRequests') }}</NuxtLink>
+      </p>
+
+      <!-- ยังไม่มีเบอร์และ LINE ในโปรไฟล์: ส่งคำขอได้ แต่บอกว่าผู้ช่วยจะติดต่อกลับไม่ได้ -->
+      <p v-else-if="hasNoContact && (!isWizard || currentStep === 0)" class="request-page__contact-warning" role="note">
+        {{ t('requestHelp.noContactWarning') }}
+        <NuxtLink to="/profile">{{ t('requestHelp.addContact') }}</NuxtLink>
+      </p>
+
       <!-- อันตรายต่อชีวิต: โทรก่อน แล้วค่อยขอความช่วยเหลือในแอป -->
       <!-- มือถือ: แสดงเฉพาะขั้นแรก ขั้นอื่นซ่อนไว้ให้พื้นที่กับช่องกรอก -->
       <EmergencyCallStrip v-if="!isWizard || currentStep === 0" />
@@ -26,6 +38,7 @@
           :location="helpLocation"
           :step="formStep"
           :error-field="stepErrorField"
+          :open-types="openTypes"
           error-id="help-step-error"
         />
         <RequestHelpSidePanel
@@ -73,6 +86,50 @@ import EmergencyCallStrip from '~/components/common/EmergencyCallStrip.vue'
 const { t } = useLocale()
 const { isMobile } = useResponsiveView()
 const { isLoggedIn } = useAuth()
+const { profile, loadProfile } = useProfile()
+
+// ผู้ขอไม่บังคับมีเบอร์/LINE (อาจกำลังเดือดร้อน) แต่ถ้าไม่มีเลย ผู้ช่วยจะติดต่อกลับไม่ได้
+// รอข้อมูลจริงจาก API ก่อน (isLoaded) จะได้ไม่เตือนผิดตอนยังมีแค่ข้อมูลจาก cookie
+const hasNoContact = computed(() => {
+  if (!isLoggedIn.value || !profile.value?.isLoaded) {
+    return false
+  }
+  return !profile.value.phone && !profile.value.lineId
+})
+
+// ---- โควตาการขอความช่วยเหลือ (จาก GET /help-requests/mine) ----
+// backend เช็คซ้ำตอนส่งอยู่แล้ว ตรงนี้แค่บอกล่วงหน้า จะได้ไม่ต้องกรอกทั้งฟอร์มแล้วค่อยรู้
+const config = useRuntimeConfig()
+const { getToken } = useAuth()
+const requestLimits = ref(null)
+
+const loadRequestLimits = async () => {
+  try {
+    const response = await $fetch(`${config.public.apiBase}/help-requests/mine`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    })
+    requestLimits.value = response.data.limits
+  } catch (error) {
+    // โหลดไม่ได้ก็ยังส่งได้ตามปกติ backend จะบอกเองถ้าเกินโควตา
+    console.error('โหลดโควตาคำขอความช่วยเหลือไม่สำเร็จ', error)
+  }
+}
+
+const openTypes = computed(() => requestLimits.value?.open_types ?? [])
+
+const quotaMessage = computed(() => {
+  const limits = requestLimits.value
+  if (!limits) {
+    return ''
+  }
+  if (limits.today_count >= limits.max_per_day) {
+    return t('requestHelp.dailyLimitReached', { max: limits.max_per_day })
+  }
+  if (limits.open_count >= limits.max_open) {
+    return t('requestHelp.openLimitReached', { max: limits.max_open })
+  }
+  return ''
+})
 
 const helpLocation = ref(null)
 const helpForm = ref(null)
@@ -164,6 +221,10 @@ const nextStep = async () => {
 
 // คอมเห็นแผนที่ตั้งแต่เปิดหน้า: ขอตำแหน่งให้เลย (มือถือจะขอตอนถึงขั้นตำแหน่ง)
 onMounted(async () => {
+  if (isLoggedIn.value) {
+    loadProfile()
+    loadRequestLimits()
+  }
   if (!isWizard.value) {
     await nextTick()
     locateIfEmpty()
@@ -215,6 +276,24 @@ const submitFromWizard = () => {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 18px;
   align-items: stretch;
+}
+
+/* เตือนผู้ขอที่ยังไม่มีเบอร์/LINE ในโปรไฟล์ */
+.request-page__contact-warning {
+  margin: 0;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--gs-pending-tint);
+  color: var(--gs-pending);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.request-page__contact-warning a {
+  margin-left: 4px;
+  color: inherit;
+  text-underline-offset: 3px;
 }
 
 /* ข้อความเตือนของขั้นตอนบนมือถือ */

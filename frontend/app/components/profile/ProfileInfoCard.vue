@@ -32,7 +32,7 @@
               {{ t('profilePage.changePhoto') }}
               <input type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden" @change="pickPhoto" />
             </label>
-            <button v-if="form.avatarUrl" type="button" class="info-form__button info-form__button--ghost" @click="form.avatarUrl = null">
+            <button v-if="form.avatarUrl" type="button" class="info-form__button info-form__button--ghost" @click="removePhoto">
               {{ t('profilePage.removePhoto') }}
             </button>
           </div>
@@ -105,7 +105,9 @@ const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 const isEditing = ref(false)
 const savedMessage = ref('')
-const form = reactive({ name: '', lastname: '', phone: '', email: '', lineId: '', instagram: '', avatarUrl: null })
+// avatarUrl = รูปที่แสดงในฟอร์ม (URL เดิม หรือรูปตัวอย่างที่เพิ่งเลือก)
+// avatarFile = ไฟล์รูปใหม่ที่จะอัปโหลดตอนกดบันทึก (null = ไม่ได้เลือกรูปใหม่)
+const form = reactive({ name: '', lastname: '', phone: '', email: '', lineId: '', instagram: '', avatarUrl: null, avatarFile: null })
 const errors = reactive({ name: '', phone: '', email: '', lineId: '', instagram: '', photo: '' })
 
 // ตัวอักษรแรกของชื่อ (ไม่มีชื่อใช้อีเมล) แทนรูปโปรไฟล์ตอนยังไม่มีรูป
@@ -147,6 +149,7 @@ const startEdit = () => {
     form[field] = props.profile[field] ?? ''
   }
   form.avatarUrl = props.profile.avatarUrl ?? null
+  form.avatarFile = null
   clearErrors()
   savedMessage.value = ''
   isEditing.value = true
@@ -157,7 +160,7 @@ const cancelEdit = () => {
   isEditing.value = false
 }
 
-// เลือกรูป: ตรวจชนิดและขนาด แล้วแปลงเป็น data URL ไว้แสดงตัวอย่าง (ตอนมี API จะส่งไฟล์ขึ้นแทน)
+// เลือกรูป: ตรวจชนิดและขนาด เก็บไฟล์ไว้อัปโหลดตอนกดบันทึก และแปลงเป็น data URL ไว้แสดงตัวอย่าง
 const pickPhoto = (event) => {
   const input = event.target
   const file = input.files?.[0]
@@ -176,11 +179,18 @@ const pickPhoto = (event) => {
     return
   }
 
+  form.avatarFile = file
   const reader = new FileReader()
   reader.onload = () => {
     form.avatarUrl = reader.result
   }
   reader.readAsDataURL(file)
+}
+
+// ลบรูป: ตอนกดบันทึกจะลบรูปโปรไฟล์ออกจากบัญชี
+const removePhoto = () => {
+  form.avatarUrl = null
+  form.avatarFile = null
 }
 
 // ---- ตรวจข้อมูลทีละช่อง: คืนข้อความ error หรือข้อความว่างถ้าผ่าน ----
@@ -247,7 +257,7 @@ const validate = () => {
 // ส่งเฉพาะช่องที่แสดงอยู่ (ผู้ใช้ทั่วไปไม่มีช่องโซเชียล จึงไม่ส่งค่าว่างไปทับ)
 // อีเมลแก้ไม่ได้ จึงไม่ส่งไป
 const buildChanges = () => {
-  const changes = { avatarUrl: form.avatarUrl }
+  const changes = { avatarUrl: form.avatarUrl, avatarFile: form.avatarFile }
   for (const field of fields.value) {
     if (field !== 'email') {
       changes[field] = form[field]

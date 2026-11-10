@@ -1,5 +1,6 @@
 // นำเข้าการเชื่อมต่อ Database ของจริงจากโฟลเดอร์ db
 const db = require('../../db/db');
+const { confirmedUserReportCountSql } = require('./trustScoreRepository');
 //ดึงข้อมูลuser
 // ดึงผู้ใช้ทั้งหมดสำหรับหน้าจัดการผู้ใช้ของแอดมิน พร้อมสรุปการรายงานของแต่ละคน
 // - LEFT JOIN เพื่อให้ผู้ใช้ที่ยังไม่เคยรายงานยังอยู่ในรายการ (จำนวน = 0)
@@ -23,6 +24,7 @@ const getAllUsers = async () => {
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'verified')::int AS verified_report_count,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'rejected')::int AS rejected_report_count,
             COUNT(r.report_id) FILTER (WHERE r.is_suspicious = TRUE)::int AS suspicious_report_count,
+            ${confirmedUserReportCountSql('u.id')} AS confirmed_user_report_count,
             MAX(r.created_at) AS last_report_at
          FROM tb_users u
          LEFT JOIN tb_incident_reports r ON r.user_id = u.id
@@ -177,6 +179,25 @@ const updateMyProfile = async (id, profileData) => {
     return result.rows[0];
 };
 
+// รูปโปรไฟล์ปัจจุบัน (URL บน Cloudinary หรือ null)
+const getAvatarUrl = async (id) => {
+    const result = await db.query('SELECT profile FROM tb_users WHERE id = $1', [id]);
+    return result.rows[0]?.profile ?? null;
+};
+
+// เปลี่ยนหรือลบรูปโปรไฟล์ (avatarUrl = null คือลบรูป)
+const updateAvatarUrl = async (id, avatarUrl) => {
+    const result = await db.query(
+        `UPDATE tb_users
+         SET profile = $1,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2
+         RETURNING id`,
+        [avatarUrl, id]
+    );
+    return result.rows[0];
+};
+
 //ลบข้อมูล user
 const deleteUser = async (id) => {
     const result = await db.query('DELETE FROM tb_users WHERE id = $1 RETURNING id', [id]);
@@ -204,5 +225,7 @@ module.exports = {
     updatePasswordAndVerify,
     updateUser,
     updateMyProfile,
+    getAvatarUrl,
+    updateAvatarUrl,
     deleteUser
 };

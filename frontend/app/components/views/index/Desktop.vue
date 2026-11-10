@@ -1,6 +1,6 @@
 <template>
   <div class="desktop-home">
-    <section class="desktop-home__map" :aria-label="t('common.incidentMap')">
+    <section ref="mapSection" class="desktop-home__map" :aria-label="t('common.incidentMap')">
       <MapboxMap
         :center="activeMapCenter"
         :zoom="activeMapZoom"
@@ -51,7 +51,7 @@
 
     <div class="desktop-home__lower-grid">
       <HelpRequests />
-      <RecentActivity />
+      <RecentActivity @select="showActivityOnMap" />
     </div>
   </div>
 </template>
@@ -103,6 +103,15 @@ const clearGroupItems = () => {
 const selectMapItem = (item) => {
   clearGroupItems()
   selectIncident(item)
+}
+
+// กดเหตุการณ์ในความเคลื่อนไหวล่าสุด: เปิดหมุดนั้น แล้วเลื่อนหน้าขึ้นไปที่แผนที่ (การ์ดนี้อยู่ใต้แผนที่)
+const mapSection = ref(null)
+const showActivityOnMap = (item) => {
+  selectMapItem(item)
+  if (mapSection.value) {
+    mapSection.value.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 }
 
 // จุดของหมุดที่กดล่าสุด เก็บไว้แม้ปิดการ์ดแล้ว แผนที่จะได้อยู่ที่เดิม

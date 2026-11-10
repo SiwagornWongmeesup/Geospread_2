@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS tb_users (
     -- บทบาทที่ใช้กำหนดสิทธิ์การใช้งานในระบบ
     role VARCHAR(50) DEFAULT 'user',
     -- คะแนนความน่าเชื่อถือของผู้ใช้
-    trust_score INT DEFAULT 100,
+    -- คะแนนความน่าเชื่อถือ 0–100 เริ่มที่ 0 คำนวณจากประวัติจริง (src/repositories/trustScoreRepository.js)
+    trust_score INT DEFAULT 0,
     -- วันที่และเวลาที่สร้างบัญชีผู้ใช้
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     -- วันที่และเวลาที่แก้ไขข้อมูลผู้ใช้ล่าสุด
@@ -184,7 +185,7 @@ CREATE TABLE IF NOT EXISTS tb_incident_reports (
     -- รหัสผู้ใช้ที่ส่งรายงาน โดยเว้นว่างได้หากผู้ใช้ถูกลบ
     user_id INT REFERENCES tb_users(id) ON DELETE SET NULL,
     -- Trust Score ของผู้รายงานขณะส่ง เก็บไว้เพื่อประเมิน Credibility ย้อนหลัง
-    reporter_trust_score INT NOT NULL DEFAULT 100,
+    reporter_trust_score INT NOT NULL DEFAULT 0,
     -- รหัสเหตุการณ์หลักที่รายงานนี้เชื่อมโยง
     incident_id INT REFERENCES tb_incidents(incident_id) ON DELETE SET NULL,
     -- ข้อความรายละเอียดเหตุการณ์ที่ผู้ใช้รายงาน
@@ -438,7 +439,7 @@ CREATE TABLE IF NOT EXISTS tb_help_offers (
 );
 
 -- รายงานผู้ใช้ที่น่าสงสัยจากคำขอความช่วยเหลือ เช่น ขอให้โอนเงิน ไม่มาตามนัด
--- แอดมินเป็นคนตรวจ (report_status: open → reviewed)
+-- แอดมินเป็นคนตรวจ (report_status: open → confirmed = ผิดจริง หักคะแนนผู้ถูกรายงาน / dismissed = ไม่ผิด)
 CREATE TABLE IF NOT EXISTS tb_user_reports (
     report_id SERIAL PRIMARY KEY,
     reporter_id INT NOT NULL REFERENCES tb_users(id) ON DELETE CASCADE,
@@ -452,7 +453,7 @@ CREATE TABLE IF NOT EXISTS tb_user_reports (
     CONSTRAINT uq_user_report UNIQUE (reporter_id, reported_user_id, help_request_id),
     CONSTRAINT chk_user_report_reason CHECK (reason IN ('asked_money', 'no_show', 'fake_request', 'harassment', 'other')),
     CONSTRAINT chk_user_report_details CHECK (details IS NULL OR char_length(details) <= 500),
-    CONSTRAINT chk_user_report_status CHECK (report_status IN ('open', 'reviewed'))
+    CONSTRAINT chk_user_report_status CHECK (report_status IN ('open', 'confirmed', 'dismissed'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_types_category ON tb_incident_types(category_id);

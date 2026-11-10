@@ -123,8 +123,7 @@ const lineUrl = computed(() => `https://line.me/ti/p/~${encodeURIComponent(props
 .contact-card__warning {
   margin: 0;
   padding: 10px 12px;
-  border-left: 3px solid var(--gs-pending);
-  border-radius: 4px;
+  border-radius: var(--gs-radius-sm);
   background: var(--gs-pending-tint);
   color: var(--gs-ink-2);
   font-size: 13px;

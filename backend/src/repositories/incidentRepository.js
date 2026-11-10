@@ -1,4 +1,5 @@
 const db = require("../../db/db");
+const trustScoreRepository = require("./trustScoreRepository");
 
 const configuredPositiveInteger = (value, fallback) => {
   const parsed = Number(value);
@@ -30,7 +31,7 @@ const pendingReportExpiresAtSql = `(report.created_at + INTERVAL '${defaultExpir
 const createIncidentReport = async (reportData, queryable = db) => {
   const {
     user_id,
-    reporter_trust_score = 100,
+    reporter_trust_score = 0,
     incident_id,
     description,
     user_selected_type_id = null,
@@ -162,15 +163,9 @@ const createInitialIncident = async (incidentData, queryable = db) => {
   return result.rows[0];
 };
 
+// คะแนนความน่าเชื่อถือของคนรายงาน ณ ตอนส่ง (คำนวณใหม่จากประวัติจริงก่อนบันทึกเป็นสำเนาไว้กับรายงาน)
 const getReporterTrustScore = async (userId, queryable = db) => {
-  const result = await queryable.query(
-    `SELECT COALESCE(trust_score, 100) AS trust_score
-         FROM tb_users
-         WHERE id = $1`,
-    [userId],
-  );
-
-  return result.rows[0]?.trust_score ?? 100;
+  return trustScoreRepository.refreshTrustScore(userId, queryable);
 };
 
 const findActiveIncidentById = async (incidentId) => {

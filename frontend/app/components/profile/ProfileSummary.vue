@@ -14,15 +14,8 @@
         </p>
       </div>
 
-      <!-- คะแนนความน่าเชื่อถือ 0–100: ยังไม่เคยรายงาน = ยังไม่มีคะแนน (100 เป็นแค่ค่าเริ่มต้นของระบบ) -->
-      <div v-if="showTrust && account.isLoaded && !isScored" class="trust trust--unscored">
-        <div class="trust__head">
-          <span>{{ t('profilePage.trustTitle') }}</span>
-          <strong>{{ t('profilePage.trustUnscored') }}</strong>
-        </div>
-        <p class="trust__hint">{{ t('profilePage.trustUnscoredHint') }}</p>
-      </div>
-      <div v-else-if="showTrust && account.isLoaded && trustScore !== null" class="trust" :class="`trust--${trustLevel}`">
+      <!-- คะแนนความน่าเชื่อถือ 0–100: เริ่มที่ 0 แล้วได้จากสิ่งที่ทำจริง (backend คำนวณจากประวัติ) -->
+      <div v-if="showTrust && account.isLoaded && trustScore !== null" class="trust" :class="`trust--${trustLevel}`">
         <div class="trust__head">
           <span>{{ t('profilePage.trustTitle') }}</span>
           <strong>{{ trustScore }}<small>/100</small></strong>
@@ -39,7 +32,15 @@
           <span :style="{ transform: `scaleX(${trustScore / 100})` }" />
         </div>
         <p class="trust__level">{{ trustLevelLabel }}</p>
-        <p class="trust__hint">{{ t('profilePage.trustHint') }}</p>
+
+        <!-- ที่มาของคะแนน: แสดงเฉพาะรายการที่มีจริง -->
+        <ul v-if="trustItems.length" class="trust__items" :aria-label="t('profilePage.trustBreakdownLabel')">
+          <li v-for="item in trustItems" :key="item.key">
+            <span>{{ item.label }}</span>
+            <strong :class="{ 'is-negative': item.points < 0 }">{{ formatPoints(item.points) }}</strong>
+          </li>
+        </ul>
+        <p v-else class="trust__hint">{{ t('profilePage.trustStartHint') }}</p>
       </div>
     </template>
 
@@ -60,17 +61,13 @@
 </template>
 
 <script setup>
+import { getTrustLevelKey } from '~/utils/trustLevel'
+
 const props = defineProps({
   // ข้อมูลโปรไฟล์จาก useProfile { name, lastname, email, role, avatarUrl, trustScore, createdAt } หรือ null ถ้ายังไม่ล็อกอิน
   account: { type: Object, default: null },
   // false = ไม่แสดงคะแนนความน่าเชื่อถือ (โปรไฟล์ของแอดมิน)
   showTrust: { type: Boolean, default: true },
-})
-
-// มีคะแนนจริงก็ต่อเมื่อเคยส่งรายงานแล้ว
-const isScored = computed(() => {
-  const total = props.account?.reports?.total ?? 0
-  return total > 0
 })
 
 const { t, locale } = useLocale()
@@ -113,14 +110,44 @@ const trustScore = computed(() => {
   return roundedScore
 })
 
-// เกณฑ์ระดับ: 80 ขึ้นไป = สูง, 50–79 = ปานกลาง, ต่ำกว่า 50 = ต่ำ
-const trustLevel = computed(() => {
-  if (trustScore.value >= 80) return 'high'
-  if (trustScore.value >= 50) return 'medium'
-  return 'low'
+// ระดับ: 0–19 = ผู้ใช้ใหม่, 20–49 = เริ่มน่าเชื่อถือ, 50+ = น่าเชื่อถือ (utils/trustLevel.js)
+const trustLevel = computed(() => getTrustLevelKey(trustScore.value))
+
+const trustLevelLabel = computed(() => t(`trustLevels.${trustLevel.value}`))
+
+// รายการที่มาของคะแนนจาก GET /users/me (trust_breakdown) เช่น "ช่วยเหลือสำเร็จ 2 ครั้ง +20"
+const trustItems = computed(() => {
+  const breakdown = props.account?.trustBreakdown
+  if (!breakdown) {
+    return []
+  }
+  const points = breakdown.points
+  const items = []
+  if (breakdown.help_count > 0) {
+    items.push({ key: 'help', label: t('profilePage.trustItems.help', { count: breakdown.help_count }), points: breakdown.help_count * points.perHelp })
+  }
+  if (breakdown.verified_report_count > 0) {
+    items.push({ key: 'verified', label: t('profilePage.trustItems.verified', { count: breakdown.verified_report_count }), points: breakdown.verified_report_count * points.perVerifiedReport })
+  }
+  if (breakdown.has_contact) {
+    items.push({ key: 'contact', label: t('profilePage.trustItems.contact'), points: points.contactBonus })
+  }
+  if (breakdown.rejected_report_count > 0) {
+    items.push({ key: 'rejected', label: t('profilePage.trustItems.rejected', { count: breakdown.rejected_report_count }), points: breakdown.rejected_report_count * points.perRejectedReport })
+  }
+  if (breakdown.confirmed_user_report_count > 0) {
+    items.push({ key: 'reported', label: t('profilePage.trustItems.reported', { count: breakdown.confirmed_user_report_count }), points: breakdown.confirmed_user_report_count * points.perConfirmedUserReport })
+  }
+  return items
 })
 
-const trustLevelLabel = computed(() => t(`profilePage.trustLevel.${trustLevel.value}`))
+// แสดงคะแนนพร้อมเครื่องหมาย เช่น +20 / −10
+const formatPoints = (value) => {
+  if (value > 0) {
+    return `+${value}`
+  }
+  return `−${Math.abs(value)}`
+}
 
 const memberSince = computed(() => {
   const date = props.account?.createdAt ? new Date(props.account.createdAt) : null
@@ -217,14 +244,43 @@ const memberSince = computed(() => {
   background: var(--gs-surface-sunken);
 }
 
-.trust--medium {
+/* ผู้ใช้ใหม่ไม่ใช่เรื่องไม่ดี จึงใช้สีฟ้าธรรมดา ไม่ใช้สีแดง */
+.trust--building {
   --trust-color: var(--gs-pending);
   --trust-tint: var(--gs-pending-tint);
 }
 
-.trust--low {
-  --trust-color: var(--gs-danger);
-  --trust-tint: var(--gs-danger-tint);
+.trust--new {
+  --trust-color: var(--gs-action);
+  --trust-tint: var(--gs-action-tint);
+}
+
+/* ที่มาของคะแนน */
+.trust__items {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--gs-line);
+  list-style: none;
+}
+
+.trust__items li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--gs-ink-2);
+  font-size: 13px;
+}
+
+.trust__items strong {
+  color: var(--gs-verified);
+  font-variant-numeric: tabular-nums;
+}
+
+.trust__items strong.is-negative {
+  color: var(--gs-danger);
 }
 
 .trust__head {
@@ -267,14 +323,6 @@ const memberSince = computed(() => {
   /* ใช้ scaleX แทนการเปลี่ยนความกว้าง จะได้ไม่ต้องคำนวณ layout ใหม่ */
   transform-origin: left center;
   transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.trust--unscored {
-  --trust-color: var(--gs-ink-2);
-}
-
-.trust--unscored .trust__head strong {
-  font-size: 18px;
 }
 
 .trust__level {

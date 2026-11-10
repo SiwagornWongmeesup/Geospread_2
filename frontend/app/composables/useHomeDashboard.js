@@ -461,11 +461,24 @@ export const useHomeDashboard = () => {
   const sheetHelpRequestList = computed(() => getItemsAroundUser('help_request'))
 
   // ความเคลื่อนไหวล่าสุด: รวมทุกชนิดบนแผนที่ เรียงตามเวลา
-  const recentActivity = computed(() => publicMapItems.value
-    .filter((item) => item.occurredAt)
-    .slice()
-    .sort((first, second) => new Date(second.occurredAt) - new Date(first.occurredAt))
-    .slice(0, 5))
+  // ความเคลื่อนไหวล่าสุดบนแผนที่ (ของทุกคน ไม่ใช่ของผู้ใช้คนนี้)
+  // - รู้ตำแหน่งผู้ใช้: เฉพาะที่อยู่ในรัศมี nearbyRadiusMeters (ใกล้คุณ)
+  // - ยังไม่รู้ตำแหน่ง: ทั้งหมด
+  const isRecentActivityNearby = computed(() => Boolean(userLocation.value))
+
+  const recentActivity = computed(() => {
+    let items = publicMapItems.value
+      .filter((item) => item.occurredAt)
+      .map(withDistance)
+
+    if (isRecentActivityNearby.value) {
+      items = items.filter((item) => item.distanceMeters !== null && item.distanceMeters <= nearbyRadiusMeters.value)
+    }
+
+    return items
+      .sort((first, second) => new Date(second.occurredAt) - new Date(first.occurredAt))
+      .slice(0, 5)
+  })
 
   // สรุปจากข้อมูลที่โหลดมาจริงเท่านั้น
   const todaySummary = computed(() => {
@@ -529,6 +542,7 @@ export const useHomeDashboard = () => {
     sheetHelpRequestList,
     nearbyRadiusMeters,
     recentActivity,
+    isRecentActivityNearby,
     todaySummary,
     isLoadingMap,
     mapError,

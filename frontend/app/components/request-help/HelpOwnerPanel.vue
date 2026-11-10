@@ -63,14 +63,13 @@
 
         <!-- ข้อมูลให้ผู้ขอใช้ตัดสินใจ: สมัครเมื่อไหร่ เคยช่วยสำเร็จกี่ครั้ง -->
         <p class="offer__meta">
-          <span v-if="isNewAccount(offer)" class="offer__badge">{{ t('helpDetail.newAccount') }}</span>
+          <!-- ระดับความน่าเชื่อถือของผู้ช่วย (คะแนนจากประวัติจริง) -->
+          <span class="offer__badge" :class="`offer__badge--${getTrustLevelKey(offer.helper_trust_score)}`">
+            {{ t(`trustLevels.${getTrustLevelKey(offer.helper_trust_score)}`) }} · {{ offer.helper_trust_score ?? 0 }}
+          </span>
           <span>{{ t('helpDetail.memberSince', { date: formatMonthYear(offer.helper_since) }) }}</span>
           <span aria-hidden="true">•</span>
           <span>{{ helpedText(offer) }}</span>
-          <template v-if="!offer.has_contact">
-            <span aria-hidden="true">•</span>
-            <span>{{ t('helpDetail.helperNoContactShort') }}</span>
-          </template>
         </p>
 
         <p v-if="offer.message" class="offer__message">{{ offer.message }}</p>
@@ -95,12 +94,7 @@
                 <small v-if="!myContact.has_line">{{ t('helpDetail.notInProfile') }}</small>
               </label>
             </template>
-            <!-- ไม่มีทั้งสองฝ่าย: ติดต่อกันไม่ได้ ต้องเพิ่มในโปรไฟล์ก่อน -->
-            <p v-else-if="!offer.has_contact" class="offer__share-warn">
-              {{ t('helpDetail.bothNoContact') }}
-              <NuxtLink to="/profile">{{ t('helpDetail.addContact') }}</NuxtLink>
-            </p>
-            <!-- ผู้ขอไม่มี แต่ผู้ช่วยมี: รับได้ แล้วผู้ขอติดต่อไปเอง -->
+            <!-- ผู้ขอไม่มีช่องทางติดต่อ: รับได้ ผู้ช่วยมีเบอร์ + LINE เสมอ ผู้ขอจะติดต่อไปเอง -->
             <p v-else class="offer__share-note">{{ t('helpDetail.youContactHelper') }}</p>
 
             <p>{{ t('helpDetail.confirmAccept') }}</p>
@@ -108,7 +102,7 @@
               <button
                 type="button"
                 class="owner-panel__button owner-panel__button--primary"
-                :disabled="isBusy || !canConfirmAccept(offer)"
+                :disabled="isBusy || !canConfirmAccept()"
                 @click="respondToOffer(offer, 'accept')"
               >
                 {{ t('helpDetail.confirmAcceptButton') }}
@@ -155,6 +149,7 @@
 import HelpContactCard from '~/components/request-help/HelpContactCard.vue'
 import { formatRelativeTime } from '~/composables/useHomeDashboard'
 import { getApiErrorMessage } from '~/utils/apiError'
+import { getTrustLevelKey } from '~/utils/trustLevel'
 
 const props = defineProps({
   // ข้อมูลจาก GET /help-requests/:id (มุมมองของเจ้าของ)
@@ -170,8 +165,6 @@ const { t, locale } = useLocale()
 const { getToken } = useAuth()
 const config = useRuntimeConfig()
 const apiBase = config.public.apiBase || 'http://localhost:5000'
-
-const NEW_ACCOUNT_DAYS = 7
 
 const isBusy = ref(false)
 const errorMessage = ref('')
@@ -229,16 +222,6 @@ const helpedText = (offer) => {
   return t('helpDetail.neverHelped')
 }
 
-// สมัครไม่ถึง 7 วัน = บัญชีใหม่ (ให้ผู้ขอระวังมากขึ้น)
-const isNewAccount = (offer) => {
-  const createdAt = new Date(offer.helper_since).getTime()
-  if (Number.isNaN(createdAt)) {
-    return false
-  }
-  const ageInDays = (Date.now() - createdAt) / (24 * 60 * 60 * 1000)
-  return ageInDays < NEW_ACCOUNT_DAYS
-}
-
 const formatMonthYear = (value) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
@@ -253,12 +236,12 @@ const formatMonthYear = (value) => {
 
 // กดยืนยันรับได้ไหม:
 // - ผู้ขอมีช่องทางติดต่อ: ต้องติ๊กแชร์อย่างน้อย 1 ช่อง
-// - ผู้ขอไม่มี: รับได้ถ้าผู้ช่วยมีช่องทางติดต่อ (ผู้ขอติดต่อไปเอง)
-const canConfirmAccept = (offer) => {
+// - ผู้ขอไม่มี: รับได้เลย (ผู้ช่วยมีเบอร์ + LINE เสมอ ผู้ขอติดต่อไปเอง)
+const canConfirmAccept = () => {
   if (hasAnyContact.value) {
     return sharePhone.value || shareLine.value
   }
-  return Boolean(offer.has_contact)
+  return true
 }
 
 // กด "รับข้อเสนอ": เปิดขั้นยืนยัน ติ๊กช่องทางที่มีในโปรไฟล์ไว้ให้ก่อน
@@ -515,10 +498,13 @@ const runStatusAction = async (action) => {
 .offer__badge {
   padding: 1px 6px;
   border-radius: 4px;
-  background: var(--gs-pending-tint);
-  color: var(--gs-pending);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
+
+.offer__badge--new { background: var(--gs-action-tint); color: var(--gs-action); }
+.offer__badge--building { background: var(--gs-pending-tint); color: var(--gs-pending); }
+.offer__badge--trusted { background: #e3f1e8; color: var(--gs-verified); }
 
 .offer__message {
   margin: 2px 0 0;
@@ -591,20 +577,6 @@ const runStatusAction = async (action) => {
   color: var(--gs-ink-2);
   font-size: 13px;
   line-height: 1.5;
-}
-
-.offer__share .offer__share-warn {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--gs-pending-tint);
-  color: var(--gs-pending);
-  font-weight: 600;
-}
-
-.offer__share-warn a {
-  margin-left: 4px;
-  color: inherit;
-  text-underline-offset: 3px;
 }
 
 .offer__share .offer__share-note {

@@ -4,22 +4,29 @@
 // ดึงจริงจาก GET /users (เฉพาะ admin) แล้วแปลงเป็นข้อมูลที่หน้าจอใช้แสดง
 // -------------------------------------------------------------------------
 
-// เกณฑ์ระดับความน่าเชื่อถือจากคะแนน 0–100
-// levelKey = ข้อความระดับ (usersTrust.levels.*), tone = สีและตัวกรอง (trusted | active | watchlist | risk)
-export const getTrustLevel = (score) => {
-  if (score >= 90) {
-    return { levelKey: 'veryTrusted', tone: 'trusted' }
+// ระดับความน่าเชื่อถือของผู้ใช้ในหน้าแอดมิน
+// คะแนนเริ่มที่ 0 (ผู้ใช้ใหม่) คะแนนต่ำจึงไม่ได้แปลว่าเสี่ยง ความเสี่ยงดูจากโทษที่ได้รับจริง:
+//   - ถูกรายงานแล้วแอดมินยืนยันว่าผิด หรือรายงานเหตุถูกปฏิเสธ 2 ครั้งขึ้นไป = เสี่ยงสูง
+//   - รายงานเหตุถูกปฏิเสธ 1 ครั้ง = เฝ้าระวัง
+//   - ไม่มีโทษ: ดูตามคะแนน 80+ = น่าเชื่อถือสูง, 50+ = น่าเชื่อถือ, มากกว่า 0 = ปกติ, 0 = ยังไม่มีคะแนน
+// levelKey = ข้อความระดับ (usersTrust.levels.*), tone = สีและตัวกรอง (trusted | active | watchlist | risk | unscored)
+export const getTrustLevel = (score, { rejected = 0, confirmedReports = 0 } = {}) => {
+  if (confirmedReports > 0 || rejected >= 2) {
+    return { levelKey: 'risk', tone: 'risk' }
   }
-  if (score >= 75) {
-    return { levelKey: 'trusted', tone: 'trusted' }
-  }
-  if (score >= 50) {
-    return { levelKey: 'normal', tone: 'active' }
-  }
-  if (score >= 30) {
+  if (rejected === 1) {
     return { levelKey: 'watchlist', tone: 'watchlist' }
   }
-  return { levelKey: 'risk', tone: 'risk' }
+  if (score >= 80) {
+    return { levelKey: 'veryTrusted', tone: 'trusted' }
+  }
+  if (score >= 50) {
+    return { levelKey: 'trusted', tone: 'trusted' }
+  }
+  if (score > 0) {
+    return { levelKey: 'normal', tone: 'active' }
+  }
+  return { levelKey: 'unscored', tone: 'unscored' }
 }
 
 // ชื่อที่แสดง: ชื่อ + นามสกุล ถ้ายังไม่มีชื่อใช้ส่วนหน้าของอีเมล
@@ -50,12 +57,11 @@ const getInitials = (user) => {
 const toUserRow = (user) => {
   const trust = Number(user.trust_score ?? 0)
 
-  // ผู้ใช้ที่ยังไม่เคยส่งรายงาน = ยังไม่มีข้อมูลให้คะแนน (คะแนน 100 เป็นแค่ค่าเริ่มต้นของระบบ)
-  let level = getTrustLevel(trust)
-  const isScored = user.report_count > 0
-  if (!isScored) {
-    level = { levelKey: 'unscored', tone: 'unscored' }
-  }
+  const rejected = user.rejected_report_count ?? 0
+  const confirmedReports = user.confirmed_user_report_count ?? 0
+  const level = getTrustLevel(trust, { rejected, confirmedReports })
+  // มีคะแนนหรือมีโทษแล้ว = มีข้อมูลให้ประเมิน (คะแนน 0 และไม่มีโทษ = ผู้ใช้ใหม่)
+  const isScored = trust > 0 || rejected > 0 || confirmedReports > 0
 
   return {
     id: user.id,
