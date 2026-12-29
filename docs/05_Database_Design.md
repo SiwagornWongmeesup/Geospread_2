@@ -38,17 +38,17 @@
 
 | เอนทิตี (Entity) | ชื่อตาราง (Table Name) | คำอธิบาย |
 |--------|-------------|-------------|
-| **User** | `tb_users` | ผู้ใช้งานระบบ (id, email, password, name, lastname, profile, phone, line_id, instagram, role, trust_score (0–100 เริ่มที่ 0 คำนวณจากประวัติจริง ดู docs/06 หัวข้อคะแนนความน่าเชื่อถือ — migration: `backend/db/migrateTrustScore.js`), created_at, updated_at, last_login_at) — `line_id` VARCHAR(20) และ `instagram` VARCHAR(30) เป็นช่องติดต่อที่ผู้ใช้กรอกเองในหน้าโปรไฟล์ ไม่บังคับ (migration: `backend/db/migrateProfileContacts.js`) |
+| **User** | `tb_users` | ผู้ใช้งานระบบ (id, email, password, name, lastname, profile, phone, line_id, instagram, role, trust_score (0–100 เริ่มที่ 0 คำนวณจากประวัติจริง ดู docs/06 หัวข้อคะแนนความน่าเชื่อถือ — migration: `backend/db/migrations/013_trust_score.js`), created_at, updated_at, last_login_at) — `line_id` VARCHAR(20) และ `instagram` VARCHAR(30) เป็นช่องติดต่อที่ผู้ใช้กรอกเองในหน้าโปรไฟล์ ไม่บังคับ (migration: `backend/db/migrations/010_profile_contacts.js`) |
 | **IncidentCategory** | `tb_incident_categories` | หมวดใหญ่สำหรับจัดกลุ่ม Type (code, name, icon, active, sort order) |
 | **IncidentType** | `tb_incident_types` | Type มาตรฐานที่กำหนด icon, marker color, display mode และ default radius |
 | **IncidentKeyword** | `tb_incident_keywords` | Keyword ที่เสนอ Type จากข้อความของผู้ใช้ |
-| **IncidentReport** | `tb_incident_reports` | ข้อมูลดิบที่ผู้ใช้ส่ง พร้อม Type ที่เลือก/ระบบเสนอ, PostGIS location และสถานะ Report |
+| **IncidentReport** | `tb_incident_reports` | ข้อมูลดิบที่ผู้ใช้ส่ง พร้อม Type ที่เลือก/ระบบเสนอ, PostGIS location และสถานะ Report (`pending` / `verified` / `rejected` / `withdrawn`) — `withdrawn` = เจ้าของถอน (ซ่อน เก็บประวัติไว้) บันทึก `withdrawn_at` ส่วน `edited_at` = เจ้าของแก้ไขล่าสุด (migration: `backend/db/migrations/014_post_edit_delete.js`) |
 | **IncidentMedia** | `tb_incident_media` | รูปภาพหรือวิดีโอหลายไฟล์ของ IncidentReport |
 | **Incident** | `tb_incidents` | เหตุการณ์หลักที่รวม Report หนึ่งรายการหรือหลายรายการ พร้อม severity, credibility, verification และสถานะเหตุ |
-| **HelpRequest** | `tb_help_requests` | คำขอความช่วยเหลือที่ระบุพิกัด (id, user_id, help_type, description, people_count, help_location, request_status, accepted_by, accepted_at, resolved_at, cancelled_at, share_phone, share_line, expires_at) — สถานะ: `pending` → `accepted` → `resolved` หรือ `cancelled` / หมดเวลา ถ้าผู้ช่วยถอนตัวหรือผู้ขอปลดผู้ช่วย จะกลับเป็น `pending` และต่ออายุ 24 ชม. `share_phone` / `share_line` คือช่องทางในโปรไฟล์ที่ผู้ขอเลือกแชร์ให้ผู้ช่วยตอนรับข้อเสนอ — migration: `backend/db/migrateHelpLifecycle.js` |
+| **HelpRequest** | `tb_help_requests` | คำขอความช่วยเหลือที่ระบุพิกัด (id, user_id, help_type, description, people_count, help_location, request_status, accepted_by, accepted_at, resolved_at, cancelled_at, share_phone, share_line, expires_at) — สถานะ: `pending` → `accepted` → `resolved` หรือ `cancelled` / หมดเวลา ถ้าผู้ช่วยถอนตัวหรือผู้ขอปลดผู้ช่วย จะกลับเป็น `pending` และต่ออายุ 24 ชม. เจ้าของลบคำขอ = `deleted` (ซ่อน เก็บประวัติไว้ บันทึก `deleted_at`) ส่วน `edited_at` = เจ้าของแก้ไขล่าสุด (migration: `backend/db/migrations/014_post_edit_delete.js`) `share_phone` / `share_line` คือช่องทางในโปรไฟล์ที่ผู้ขอเลือกแชร์ให้ผู้ช่วยตอนรับข้อเสนอ — migration: `backend/db/migrations/012_help_lifecycle.js` |
 | **HelpRequestMedia** | `tb_help_request_media` | รูปที่แนบกับคำขอความช่วยเหลือ (media_id, help_request_id, media_type = 'image', media_url, created_at) โครงเดียวกับ `tb_incident_media` |
-| **HelpOffer** | `tb_help_offers` | ข้อเสนอช่วยเหลือ (offer_id, help_request_id, helper_id, message ≤ 500 ตัว, offer_status = pending / accepted / declined / withdrawn / released, created_at, updated_at) 1 คนเสนอได้ครั้งเดียวต่อคำขอ (`UNIQUE (help_request_id, helper_id)`) ถอนตัว (`withdrawn`) หรือถูกปลด (`released`) แล้วก็เสนอซ้ำไม่ได้ เมื่อเจ้าของรับข้อเสนอ คำขอจะเป็น `accepted` และบันทึก `accepted_by` — migration: `backend/db/migrateHelpOffersAndMedia.js`, `backend/db/migrateHelpLifecycle.js` |
-| **UserReport** | `tb_user_reports` | รายงานผู้ใช้ที่น่าสงสัยจากคำขอความช่วยเหลือ (report_id, reporter_id, reported_user_id, help_request_id, reason = asked_money / no_show / fake_request / harassment / other, details ≤ 500 ตัว, report_status = open / confirmed (แอดมินยืนยันว่าผิดจริง หักคะแนนผู้ถูกรายงาน 20) / dismissed, created_at) รายงานคนเดิมในคำขอเดิมได้ครั้งเดียว — migration: `backend/db/migrateHelpLifecycle.js`, `backend/db/migrateTrustScore.js` |
+| **HelpOffer** | `tb_help_offers` | ข้อเสนอช่วยเหลือ (offer_id, help_request_id, helper_id, message ≤ 500 ตัว, offer_status = pending / accepted / declined / withdrawn / released, created_at, updated_at) 1 คนเสนอได้ครั้งเดียวต่อคำขอ (`UNIQUE (help_request_id, helper_id)`) ถอนตัว (`withdrawn`) หรือถูกปลด (`released`) แล้วก็เสนอซ้ำไม่ได้ เมื่อเจ้าของรับข้อเสนอ คำขอจะเป็น `accepted` และบันทึก `accepted_by` — migration: `backend/db/migrations/011_help_offers_and_media.js`, `backend/db/migrations/012_help_lifecycle.js` |
+| **UserReport** | `tb_user_reports` | รายงานผู้ใช้ที่น่าสงสัยจากคำขอความช่วยเหลือ (report_id, reporter_id, reported_user_id, help_request_id, reason = asked_money / no_show / fake_request / harassment / other, details ≤ 500 ตัว, report_status = open / confirmed (แอดมินยืนยันว่าผิดจริง หักคะแนนผู้ถูกรายงาน 20) / dismissed, created_at) รายงานคนเดิมในคำขอเดิมได้ครั้งเดียว — migration: `backend/db/migrations/012_help_lifecycle.js`, `backend/db/migrations/013_trust_score.js` |
 | **Event** | `tb_events` | ศูนย์กลางเหตุการณ์ใหญ่ (รวบรวมหลาย Incident) (id, category, severity, status) |
 | **EventIncident** | `tb_event_incidents` | ตารางเชื่อม (Join table) ผูก Incident ย่อยเข้ากับ Event ใหญ่ |
 | **ChatMessage** | `tb_chat_messages` | ข้อความใน Event Room (id, event_id, user_id, message, created_at) |
@@ -74,42 +74,13 @@ ADD COLUMN IF NOT EXISTS profile TEXT;
 
 ### 5.2 การสร้างไฟล์ Script และวิธีรัน (Migration Runner)
 
-ในโปรเจกต์นี้ แนะนำให้สร้างไฟล์ Migration Script ด้วย Node.js (เชื่อมต่อผ่าน `pg` Pool ที่มีอยู่แล้ว):
+ไฟล์ Migration ย่อยทั้งหมดเก็บเรียงตามลำดับเลขใน `backend/db/migrations/` (เช่น `001_simplified_incident_reporting.js` … `014_post_edit_delete.js`) และรันผ่านตัวรันหลัก `backend/db/migrate.js` ซึ่งจะบันทึกประวัติไฟล์ที่รันแล้วลงตาราง `schema_migrations` เพื่อไม่ให้รันซ้ำหรือพลาดลำดับ
 
-1. **สร้างไฟล์:** `backend/db/migrate.js`
-   ```javascript
-   require('dotenv').config();
-   const { pool } = require('./db');
-
-   async function runMigration() {
-       const client = await pool.connect();
-       try {
-           console.log('⏳ กำลังรัน Migration...');
-           
-           // ใส่คำสั่ง SQL ที่ต้องการปรับปรุงโครงสร้าง
-           const sql = `
-               ALTER TABLE users 
-               ADD COLUMN IF NOT EXISTS phone VARCHAR(20),
-               ADD COLUMN IF NOT EXISTS profile TEXT;
-           `;
-
-           await client.query(sql);
-           console.log('✅ ปรับปรุงโครงสร้างฐานข้อมูลสำเร็จ (Migration Succeeded)!');
-       } catch (err) {
-           console.error('❌ เกิดข้อผิดพลาด:', err.message);
-       } finally {
-           client.release();
-           await pool.end();
-       }
-   }
-
-   runMigration();
-   ```
-
-2. **คำสั่งสำหรับรัน:**
+1. **เพิ่มไฟล์ Migration ใหม่:** สร้างไฟล์ใน `backend/db/migrations/` โดยตั้งชื่อต่อเลขลำดับล่าสุด เช่น `015_add_feature_column.js` (เชื่อมต่อฐานข้อมูลผ่าน `require('../db')`)
+2. **คำสั่งสำหรับรัน (ปรับ `schema.sql` และรันเฉพาะ migration ที่ยังไม่เคยรัน):**
    ```bash
    cd backend
-   node db/migrate.js
+   npm run migrate
    ```
 
 ### 5.3 ข้อตกลงที่ต้องทำควบคู่กัน (Checklist)

@@ -7,16 +7,20 @@
 ```text
 backend/
 ├── src/                    # โค้ดหลักของแอปพลิเคชัน
-│   ├── config/             # ตั้งค่าต่างๆ (ดึงจาก .env)
+│   ├── config/             # ตั้งค่าต่างๆ เช่น database.js (Pool + withTransaction)
+│   ├── constants/          # ค่าคงที่ของระบบ เช่น incidentMedia.js
 │   ├── controllers/        # รับ Request และส่ง Response
 │   ├── middlewares/        # ดักจับและตรวจสอบก่อนถึง Controller
-│   ├── repositories/       # คุยกับ Database - ยิง SQL เท่านั้น
-│   ├── routes/             # กำหนด Endpoint API
+│   ├── repositories/       # คุยกับ Database - ยิง SQL เท่านั้น (แยกตามโดเมนย่อย)
+│   ├── routes/             # กำหนด Endpoint API (user, incident, helpRequest, admin)
 │   ├── services/           # 🧠 Business Logic ทั้งหมดอยู่ที่นี่
-│   ├── utils/              # ฟังก์ชันช่วยเหลือที่ใช้ซ้ำได้
+│   ├── utils/              # ฟังก์ชันช่วยเหลือที่ใช้ซ้ำได้ เช่น AppError.js
 │   └── validators/         # ตัวตรวจสอบข้อมูลที่ส่งเข้ามา (Request Schema)
-├── db/                     # ไฟล์ Migration หรือ Schema SQL ของฐานข้อมูล
+├── db/                     # schema.sql, migrate.js และ migrations/ (เรียงลำดับ 001_...)
+│   └── migrations/         # ไฟล์ migration ย่อยเรียงตามลำดับเลข
+├── tests/                  # Unit / Smoke tests (รันด้วย npm test)
 ├── .env                    # ไฟล์เก็บความลับ (ไม่เอาขึ้น Git)
+├── .env.example            # ตัวอย่างตัวแปรแวดล้อมที่ต้องตั้งค่า
 └── webserver.js            # ไฟล์เริ่มต้นรัน Server (Entry point)
 ```
 

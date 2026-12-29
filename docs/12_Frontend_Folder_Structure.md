@@ -8,14 +8,19 @@
 frontend/
 ├── app/
 │   ├── app.vue                 # จุดเริ่ม Nuxt: NuxtLayout + NuxtPage
+│   ├── router.options.js       # ตั้งค่าการเลื่อนหน้าเมื่อเปลี่ยน route
 │   ├── layouts/                # เปลือกของหน้าจอแต่ละโหมด
 │   ├── middleware/             # ตรวจอุปกรณ์และสิทธิ์ก่อนเข้า route
 │   ├── pages/                  # Route ของ Nuxt: 1 ไฟล์ = 1 URL
-│   ├── components/             # UI ที่นำกลับมาใช้ได้
-│   ├── composables/            # state, API และ logic ที่ใช้ซ้ำ
-│   ├── data/                   # ข้อมูลคงที่สำหรับ UI
+│   ├── components/             # UI ที่นำกลับมาใช้ได้ (แยกตาม feature)
+│   ├── composables/            # state, API client (useApi) และ logic ที่ใช้ซ้ำ
+│   ├── data/                   # ข้อมูลคงที่สำหรับ UI และคู่มือรับมือเหตุฉุกเฉิน
+│   ├── locales/                # ข้อความภาษาไทย (th.js) และอังกฤษ (en.js)
+│   ├── lib/                    # helper สำหรับกราฟและ class merging
+│   ├── utils/                  # ฟังก์ชันช่วยเหลือทั่วไป (เมนู, error, trustLevel)
 │   └── plugins/                # Nuxt plugin ฝั่ง client
 ├── public/                     # ไฟล์ static แยกเป็น icons, images และ logos
+├── .env.example                # ตัวอย่างตัวแปรแวดล้อมที่ต้องตั้งค่า
 ├── nuxt.config.js              # Nuxt modules และ runtime config
 └── package.json                # scripts และ dependencies
 ```
@@ -29,10 +34,12 @@ frontend/
 | URL | ไฟล์ | หน้าที่ |
 | --- | --- | --- |
 | `/` | `app/pages/index.vue` | เลือก Home view สำหรับ Desktop หรือ Mobile และกำหนด right panel |
-| `/incidents` | `app/pages/incidents.vue` | หน้ารายการเหตุการณ์ |
+| `/incidents` | `app/pages/incidents/index.vue` | หน้ารายการเหตุการณ์ (และหน้ารายละเอียดรายงานใน `incidents/[incidentId]/reports/[reportId].vue`) |
 | `/report-incident` | `app/pages/report-incident.vue` | หน้าแจ้งเหตุ |
+| `/reports/:id/edit` | `app/pages/reports/[reportId]/edit.vue` | หน้าแก้ไขรายงานของตัวเอง |
 | `/request-help` | `app/pages/request-help.vue` | หน้าขอความช่วยเหลือ |
-| `/help-requests` | `app/pages/help-requests.vue` | หน้ารายการขอความช่วยเหลือ |
+| `/help-requests` | `app/pages/help-requests/index.vue` | หน้ารายการคำขอความช่วยเหลือ (รายละเอียดและแก้ไขใน `help-requests/[helpRequestId]/`) |
+| `/users/:id` | `app/pages/users/[userId].vue` | หน้าโปรไฟล์สาธารณะและคะแนนความน่าเชื่อถือ |
 | `/login`, `/register` | `app/pages/login.vue`, `app/pages/register.vue` | การเข้าสู่ระบบและสมัครสมาชิก |
 | `/admin` | `app/pages/admin/index.vue` | Dashboard ผู้ดูแลระบบ |
 | `/admin/incidents` | `app/pages/admin/incidents.vue` | ตรวจทานเหตุการณ์สำหรับผู้ดูแล |
@@ -94,17 +101,24 @@ app/components/
 
 ```text
 app/composables/
+├── useApi.js                 # ตัวกลางเรียก Backend API (apiBase + แนบ Bearer token)
 ├── useAuth.js                # สถานะการเข้าสู่ระบบและบทบาท
+├── useHelpRequests.js        # API actions ของฟีเจอร์ขอความช่วยเหลือ
 ├── useHomeDashboard.js       # ข้อมูล/การเลือกเหตุการณ์/แผนที่หน้าหลัก
+├── usePublicProfile.js       # โหลดข้อมูลโปรไฟล์สาธารณะ (/users/:id)
+├── useAdminOverview.js       # ข้อมูลสรุปแดชบอร์ดแอดมิน (/admin/overview)
 ├── useAdminReview.js         # ข้อมูลและ action สำหรับตรวจทานเหตุการณ์
+├── useAdminUsers.js          # รายชื่อผู้ใช้สำหรับผู้ดูแล
 ├── useGeolocation.js         # ขอพิกัดตำแหน่งปัจจุบัน
 ├── useIncidentIcon.js        # เลือกไอคอนเหตุการณ์
 ├── useHelpRequestIcon.js     # เลือกไอคอนขอความช่วยเหลือ
-├── useReportIncident.js      # logic สำหรับแจ้งเหตุ
+├── useReportIncident.js      # logic และ API สำหรับแจ้งเหตุ
 └── useResponsiveView.js      # สลับการแสดง Desktop/Mobile
 
 app/data/
-└── reportIncidentGuides.js   # ข้อมูลคงที่ของหน้าแจ้งเหตุ
+├── reportIncidentGuides.js   # ข้อมูลคงที่ของหน้าแจ้งเหตุ
+├── adminMockData.js          # ข้อมูลจำลองสำหรับหน้าแอดมินส่วนที่รอ API
+└── guides/                   # เนื้อหาคู่มือรับมือเหตุฉุกเฉิน (.md ไทย/อังกฤษ)
 ```
 
 กฎใช้งานง่าย ๆ: ถ้าโค้ดเกี่ยวกับการเรียก API, state ที่แชร์, หรือการแปลงข้อมูล ให้เริ่มค้นใน `composables/`; ถ้าเป็น HTML/CSS ของส่วนที่เห็น ให้เริ่มค้นใน `components/`

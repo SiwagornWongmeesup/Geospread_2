@@ -211,6 +211,8 @@ Database (PostgreSQL + PostGIS)
 | PATCH | `/help-requests/:id/offers/:offerId` | เจ้าของคำขอรับ/ปฏิเสธ `{ action: 'accept' \| 'decline', share_phone?, share_line? }` หรือผู้ช่วยถอนข้อเสนอของตัวเอง `{ action: 'withdraw' }` | ใช่ |
 | PATCH | `/help-requests/:id/status` | เจ้าของเปลี่ยนสถานะ `{ action: 'resolve' \| 'cancel' \| 'release_helper' }` | ใช่ (เจ้าของคำขอ) |
 | POST | `/help-requests/:id/reports` | รายงานผู้ใช้ที่น่าสงสัย `{ offer_id?, reason, details? }` | ใช่ |
+| PATCH | `/help-requests/:id` | เจ้าของแก้ไขคำขอ — `multipart/form-data` ทุกช่องไม่บังคับ: `description`, `people_count`, `lat` + `lng` (+ `location_source`), `remove_media_ids` (ส่งซ้ำได้หลายค่า), รูปใหม่ในช่อง `media` (รวมไม่เกิน 5 รูป) ได้เฉพาะตอน `pending` ไม่ใช่เจ้าของ 403 / ไม่ใช่ pending 409 | ใช่ (เจ้าของ) |
+| DELETE | `/help-requests/:id` | เจ้าของลบคำขอ = `deleted` (ซ่อน เก็บประวัติไว้) ข้อเสนอที่ยังรอเป็น `declined` หลังลบ `GET /:id` ได้ 404 และไม่อยู่ใน `/map`, `/mine` (โควตา 5 ครั้ง/วันยังนับ) ได้เฉพาะตอน `pending` | ใช่ (เจ้าของ) |
 
 ข้อจำกัดการใช้งาน (กันส่งซ้ำ ส่งรัว และกดเสนอช่วยทุกคำขอ):
 
@@ -412,6 +414,31 @@ pending ──เจ้าของรับข้อเสนอ──▶ accep
 - ระดับที่แสดง: 0–19 ผู้ใช้ใหม่, 20–49 เริ่มน่าเชื่อถือ, 50+ น่าเชื่อถือ
 - คำนวณใหม่เมื่อ: เปิด `GET /users/me`, แก้โปรไฟล์, แอดมินเปิดรายชื่อผู้ใช้ (`GET /users`), ส่งรายงานเหตุ (เก็บสำเนาไว้ใน `reporter_trust_score`), ผู้ขอปิดคำขอว่าได้รับความช่วยเหลือ (คะแนนของผู้ช่วย)
 - รายการข้อเสนอที่เจ้าของคำขอเห็นมี `helper_trust_score` คำนวณสดด้วยสูตรเดียวกัน
+- คะแนนปัจจุบันของคนโพสต์แนบไปกับข้อมูลที่แสดงต่อสาธารณะด้วย (ไม่มีเจ้าของ = `null`):
+  - `requester_trust_score` ใน `GET /help-requests/:id`
+  - `reporter_trust_score` ในรายงานของ `GET /incidents/:id`, `GET /incidents/:id/reports/:reportId` และ `pending_reports` ของ `GET /incidents/map`
+  - หน้าเว็บแสดงป้ายคะแนน (`components/common/TrustBadge.vue`) เฉพาะในรายการข้อเสนอของเจ้าของคำขอ ที่อื่นให้กดชื่อเพื่อดูโปรไฟล์สาธารณะ
+
+#### `GET /users/:id/public` — โปรไฟล์สาธารณะ
+
+- ไม่ต้องล็อกอิน ใช้กับหน้า `/users/:id` (เปิดจากการกดชื่อคนโพสต์)
+- คืน: `id`, `name`, `lastname`, `profile` (รูป), `is_admin`, `trust_score` (คำนวณใหม่ก่อนตอบ), `created_at`, `help_count`, `verified_report_count`, `trust_points`
+- **ไม่ส่ง**อีเมล เบอร์ LINE จำนวนรายงานที่ถูกปฏิเสธ และรายการโพสต์ของคนนั้น / ไม่พบผู้ใช้ → 404
+- id คนโพสต์ที่ส่งไปกับข้อมูลสาธารณะ (ใช้ทำลิงก์โปรไฟล์): `requester_id` ใน `GET /help-requests/:id`, `helper_id` ในรายการข้อเสนอของเจ้าของ, `reporter_id` ในรายงานของ `GET /incidents/:id`, `/incidents/:id/reports/:reportId` และ `pending_reports`
+
+#### เจ้าของแก้ไข / ลบรายงานเหตุ (`/incidents/reports/:reportId`)
+
+ทำได้เฉพาะเจ้าของ และรายงานยัง `pending` (ไม่ใช่เจ้าของ 403 / ตรวจแล้ว 409 / ถอนแล้วหรือไม่พบ 404)
+
+| Method | Path | คำอธิบาย |
+|---|---|---|
+| GET | `/incidents/reports/:reportId` | ข้อมูลสำหรับหน้าแก้ไข: `description`, `lat`, `lng`, `media`, `incident_id`, `can_edit`, `max_media`, `max_move_meters` |
+| PATCH | `/incidents/reports/:reportId` | `multipart/form-data` ทุกช่องไม่บังคับ: `description`, `lat` + `lng` (**ย้ายได้ไม่เกิน 300 ม.** ไม่งั้น 400), `remove_media_ids`, ไฟล์ใหม่ในช่อง `media` (รวมไม่เกิน 5) ถ้าเหตุการณ์ที่ผูกอยู่มีรายงานนี้รายงานเดียวและยังไม่ยืนยัน ข้อความ/ตำแหน่งของเหตุการณ์ตามไปด้วย |
+| DELETE | `/incidents/reports/:reportId` | ถอนรายงาน = `withdrawn` (ซ่อน เก็บประวัติไว้ ไม่หักคะแนน) candidate ที่รอ → `rejected` / ออกจาก candidate group (เป็น anchor หรือกลุ่มเหลือไม่ถึง 2 → กลุ่ม `rejected`) / ผูกเหตุการณ์อยู่ → `report_count` − 1 ถ้าเหลือ 0 เหตุการณ์เป็น `resolved` |
+
+- `GET /incidents/:incidentId/reports/:reportId` รับ token ได้ (ไม่บังคับ) และตอบ `viewer: { is_owner, can_edit }` + `edited_at`
+- รายงานที่ถอนแล้วไม่แสดงในรายละเอียดเหตุการณ์ แผนที่ คิวแอดมิน และไม่นับในจำนวนรายงานของโปรไฟล์
+
 
 #### `PATCH /users/me` — แก้ข้อมูลส่วนตัว
 
@@ -449,13 +476,16 @@ pending ──เจ้าของรับข้อเสนอ──▶ accep
 
 | Method | Path | คำอธิบาย | จำเป็นต้องยืนยันตัวตน |
 |--------|------|-------------|---------------|
-| GET | `/incidents/admin/overview` | ข้อมูลสรุปสำหรับแดชบอร์ดผู้ดูแลระบบ (`/admin`): รายงานรอตรวจ เหตุที่ดำเนินอยู่ คำขอช่วยเหลือ ผู้ใช้ กราฟ 7 วัน และรายการล่าสุด | ใช่ (Admin) |
+| GET | `/admin/overview` | ข้อมูลสรุปสำหรับแดชบอร์ดผู้ดูแลระบบ (`/admin`): รายงานรอตรวจ เหตุที่ดำเนินอยู่ คำขอช่วยเหลือ ผู้ใช้ กราฟ 7 วัน และรายการล่าสุด | ใช่ (Admin) |
+| GET | `/admin/review-queue` | ดึงคิวตรวจสอบรายงานเหตุการณ์ (Report Candidates, Candidate Groups และ Pending Reports) | ใช่ (Admin) |
+| PATCH | `/admin/report-candidates/:candidateId` | อนุมัติหรือปฏิเสธการรวมรายงานเข้าเหตุการณ์เป้าหมาย | ใช่ (Admin) |
+| PATCH | `/admin/candidate-groups/:candidateGroupId` | อนุมัติหรือปฏิเสธกลุ่มรายงานที่รอรวม | ใช่ (Admin) |
+| POST | `/admin/pending-reports/:reportId/confirm-type` | ยืนยันประเภทของรายงานเดี่ยวและสร้างหรือรวมเข้าเหตุการณ์ | ใช่ (Admin) |
+| PATCH | `/admin/pending-reports/:reportId/reject` | ปฏิเสธรายงานเดี่ยวที่รอตรวจสอบ | ใช่ (Admin) |
+| POST | `/admin/reports/:reportId/separate` | แยกรายงานออกจากเหตุการณ์เดิมเป็นเหตุการณ์ใหม่ | ใช่ (Admin) |
 | GET | `/users` | ดึงรายชื่อผู้ใช้ทั้งหมดพร้อมสรุปการรายงาน สำหรับหน้าจัดการผู้ใช้ (`/admin/users`) | ใช่ (Admin) |
-| GET | `/admin/reports` | ดึงรายการรายงานของชุมชนที่รอการตรวจสอบ (Verify) | ใช่ (Admin) |
-| PATCH | `/admin/incidents/:id/verify`| อัปเดตสถานะการตรวจสอบความถูกต้องของ Incident | ใช่ (Admin) |
-| PATCH | `/admin/incidents/:id/reject`| ปฏิเสธรายงานที่เป็นสแปมหรือเท็จ | ใช่ (Admin) |
 
-#### `GET /incidents/admin/overview` — ข้อมูลสรุปแดชบอร์ดผู้ดูแลระบบ (เฉพาะ Admin)
+#### `GET /admin/overview` — ข้อมูลสรุปแดชบอร์ดผู้ดูแลระบบ (เฉพาะ Admin)
 
 - ต้องส่ง `Authorization: Bearer <token>` ของผู้ใช้ role `admin` (ไม่ใช่ admin ได้ 403)
 - `daily_reports` มีครบทุกวันย้อนหลัง `trend_days` วัน (รวมวันนี้) วันที่ไม่มีรายงานได้ 0
