@@ -26,8 +26,14 @@ const uploadAvatar = (req, res, next) => {
             }
             return next();
         }
-        if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
-            return next(new AppError('รูปโปรไฟล์ต้องมีขนาดไม่เกิน 2 MB', 400));
+        if (error instanceof multer.MulterError) {
+            if (error.code === 'LIMIT_FILE_SIZE') {
+                return next(new AppError('รูปโปรไฟล์ต้องมีขนาดไม่เกิน 2 MB', 400));
+            }
+            if (error.code === 'LIMIT_FILE_COUNT') {
+                return next(new AppError('อัปโหลดรูปโปรไฟล์ได้ครั้งละ 1 รูปเท่านั้น', 400));
+            }
+            return next(new AppError('รูปแบบการอัปโหลดรูปโปรไฟล์ไม่ถูกต้อง', 400));
         }
         return next(error);
     });

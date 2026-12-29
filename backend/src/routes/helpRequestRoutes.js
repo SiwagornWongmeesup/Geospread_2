@@ -11,6 +11,7 @@ const {
     respondToOfferValidator,
     updateRequestStatusValidator,
     createUserReportValidator,
+    updateHelpRequestValidator,
 } = require('../validators/helpRequestValidator');
 
 // POST /help-requests — ส่งคำขอความช่วยเหลือ (multipart: ข้อมูลฟอร์ม + รูปในช่อง media สูงสุด 5 รูป)
@@ -34,6 +35,20 @@ router.get('/:helpRequestId',
     optionalAuthMiddleware,
     helpRequestDetailValidator,
     helpRequestController.getHelpRequestDetail);
+
+// PATCH /help-requests/:helpRequestId — เจ้าของแก้ไขคำขอ (multipart: ข้อความ จำนวนคน ตำแหน่ง
+//   remove_media_ids = รูปที่เอาออก, media = รูปใหม่) ได้เฉพาะตอนยังรอความช่วยเหลือ
+router.patch('/:helpRequestId',
+    authMiddleware,
+    uploadHelpRequestMedia,
+    updateHelpRequestValidator,
+    helpRequestController.updateHelpRequest);
+
+// DELETE /help-requests/:helpRequestId — เจ้าของลบคำขอ (ซ่อน เก็บประวัติไว้) ได้เฉพาะตอนยังรอความช่วยเหลือ
+router.delete('/:helpRequestId',
+    authMiddleware,
+    helpRequestDetailValidator,
+    helpRequestController.deleteHelpRequest);
 
 // POST /help-requests/:helpRequestId/offers — เสนอช่วยเหลือ
 router.post('/:helpRequestId/offers',

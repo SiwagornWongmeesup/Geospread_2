@@ -57,6 +57,9 @@ router.put('/me/avatar', authMiddleware, uploadAvatar, userController.updateMyAv
 // DELETE /users/me/avatar — ลบรูปโปรไฟล์
 router.delete('/me/avatar', authMiddleware, userController.removeMyAvatar);
 
+// GET /users/:id/public — โปรไฟล์สาธารณะ: ชื่อ รูป วันที่สมัคร คะแนนความน่าเชื่อถือ (ไม่ต้อง login ไม่มีอีเมล/เบอร์)
+router.get('/:id/public', getUserByIdValidator, userController.getPublicProfile);
+
 // GET /users/:id — ดูข้อมูลผู้ใช้ตาม ID (ต้อง login)
 router.get('/:id', authMiddleware, getUserByIdValidator, userController.getUserById);
 

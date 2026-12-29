@@ -34,7 +34,9 @@ const getDailyReportCounts = async (days) => {
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'pending')::int AS pending,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'rejected')::int AS rejected
          FROM generate_series(CURRENT_DATE - ($1::int - 1), CURRENT_DATE, INTERVAL '1 day') AS day
-         LEFT JOIN tb_incident_reports r ON r.created_at::date = day::date
+         LEFT JOIN tb_incident_reports r
+           ON r.created_at::date = day::date
+          AND r.report_status <> 'withdrawn'
          GROUP BY day
          ORDER BY day`,
         [days]
@@ -53,6 +55,7 @@ const getReportCountsByType = async (days) => {
          FROM tb_incident_reports r
          LEFT JOIN tb_incident_types t ON t.type_id = COALESCE(r.final_type_id, r.user_selected_type_id)
          WHERE r.created_at >= CURRENT_DATE - ($1::int - 1)
+           AND r.report_status <> 'withdrawn'
          GROUP BY t.type_code, t.type_name
          ORDER BY total DESC`,
         [days]
@@ -74,6 +77,7 @@ const getLatestReports = async (limit) => {
             t.type_name
          FROM tb_incident_reports r
          LEFT JOIN tb_incident_types t ON t.type_id = COALESCE(r.final_type_id, r.user_selected_type_id)
+         WHERE r.report_status <> 'withdrawn'
          ORDER BY r.created_at DESC
          LIMIT $1`,
         [limit]
@@ -93,6 +97,7 @@ const getLatestHelpRequests = async (limit) => {
             request_status,
             created_at
          FROM tb_help_requests
+         WHERE request_status <> 'deleted'
          ORDER BY created_at DESC
          LIMIT $1`,
         [limit]

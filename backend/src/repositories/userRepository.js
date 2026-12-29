@@ -1,6 +1,6 @@
 // นำเข้าการเชื่อมต่อ Database ของจริงจากโฟลเดอร์ db
 const db = require('../../db/db');
-const { confirmedUserReportCountSql } = require('./trustScoreRepository');
+const { confirmedUserReportCountSql, trustScoreSql } = require('./trustScoreRepository');
 //ดึงข้อมูลuser
 // ดึงผู้ใช้ทั้งหมดสำหรับหน้าจัดการผู้ใช้ของแอดมิน พร้อมสรุปการรายงานของแต่ละคน
 // - LEFT JOIN เพื่อให้ผู้ใช้ที่ยังไม่เคยรายงานยังอยู่ในรายการ (จำนวน = 0)
@@ -16,11 +16,13 @@ const getAllUsers = async () => {
             u.profile,
             u.phone,
             u.role,
-            u.trust_score,
+            -- คำนวณคะแนนความน่าเชื่อถือล่าสุดตอนอ่าน โดยไม่ต้องเขียน UPDATE ทั้งตารางบน GET
+            ${trustScoreSql('u.id')} AS trust_score,
             u.email_verified,
             u.created_at,
             u.updated_at,
-            COUNT(r.report_id)::int AS report_count,
+            -- ไม่นับรายงานที่เจ้าของถอนไปแล้ว
+            COUNT(r.report_id) FILTER (WHERE r.report_status <> 'withdrawn')::int AS report_count,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'verified')::int AS verified_report_count,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'rejected')::int AS rejected_report_count,
             COUNT(r.report_id) FILTER (WHERE r.is_suspicious = TRUE)::int AS suspicious_report_count,
@@ -52,10 +54,12 @@ const getProfileById = async (id) => {
             u.line_id,
             u.instagram,
             u.role,
-            u.trust_score,
+            -- คำนวณคะแนนความน่าเชื่อถือล่าสุดตอนอ่าน โดยไม่ต้องเขียน UPDATE ทั้งตารางบน GET
+            ${trustScoreSql('u.id')} AS trust_score,
             u.email_verified,
             u.created_at,
-            COUNT(r.report_id)::int AS report_count,
+            -- ไม่นับรายงานที่เจ้าของถอนไปแล้ว
+            COUNT(r.report_id) FILTER (WHERE r.report_status <> 'withdrawn')::int AS report_count,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'verified')::int AS verified_report_count,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'pending')::int AS pending_report_count,
             COUNT(r.report_id) FILTER (WHERE r.report_status = 'rejected')::int AS rejected_report_count
@@ -179,6 +183,17 @@ const updateMyProfile = async (id, profileData) => {
     return result.rows[0];
 };
 
+// ข้อมูลโปรไฟล์ที่ใครก็ดูได้ (หน้า /users/:id) ไม่ดึงอีเมล เบอร์ LINE หรือข้อมูลส่วนตัวอื่น
+const getPublicProfileById = async (id) => {
+    const result = await db.query(
+        `SELECT id, name, lastname, profile, role, trust_score, created_at
+         FROM tb_users
+         WHERE id = $1`,
+        [id]
+    );
+    return result.rows[0];
+};
+
 // รูปโปรไฟล์ปัจจุบัน (URL บน Cloudinary หรือ null)
 const getAvatarUrl = async (id) => {
     const result = await db.query('SELECT profile FROM tb_users WHERE id = $1', [id]);
@@ -186,13 +201,21 @@ const getAvatarUrl = async (id) => {
 };
 
 // เปลี่ยนหรือลบรูปโปรไฟล์ (avatarUrl = null คือลบรูป)
+// อ่านค่า profile เดิมพร้อมอัปเดตในคำสั่งเดียว กันอัปโหลดพร้อมกันสองครั้งแล้วลบรูปเก่าผิดใบ
 const updateAvatarUrl = async (id, avatarUrl) => {
     const result = await db.query(
-        `UPDATE tb_users
-         SET profile = $1,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = $2
-         RETURNING id`,
+        `WITH previous_avatar AS (
+            SELECT id, profile AS old_profile
+            FROM tb_users
+            WHERE id = $2
+            FOR UPDATE
+        )
+        UPDATE tb_users
+        SET profile = $1,
+            updated_at = CURRENT_TIMESTAMP
+        FROM previous_avatar
+        WHERE tb_users.id = previous_avatar.id
+        RETURNING tb_users.id, previous_avatar.old_profile`,
         [avatarUrl, id]
     );
     return result.rows[0];
@@ -225,6 +248,7 @@ module.exports = {
     updatePasswordAndVerify,
     updateUser,
     updateMyProfile,
+    getPublicProfileById,
     getAvatarUrl,
     updateAvatarUrl,
     deleteUser

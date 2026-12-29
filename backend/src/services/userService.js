@@ -8,26 +8,23 @@ const emailVerificationService = require('./emailVerificationService');
 const passwordResetService = require('./passwordResetService');
 
 const getAllUsers = async () => {
-    // คำนวณคะแนนความน่าเชื่อถือใหม่ทุกคนก่อน หน้าแอดมินจะได้เห็นค่าล่าสุด
-    // (สถานะรายงานเหตุเปลี่ยนได้หลายทาง ทั้งระบบรวมเหตุอัตโนมัติและแอดมิน จึงคำนวณตอนอ่านแทน)
-    await trustScoreRepository.refreshAllTrustScores();
+    // อ่านข้อมูลผู้ใช้พร้อมคะแนนความน่าเชื่อถือล่าสุดแบบ read-only (ไม่ล็อกตารางด้วย UPDATE บน GET)
     const users = await userRepository.getAllUsers();
-
-    // สามารถใส่ Logic อื่นๆ เพิ่มเติมตรงนี้ก่อนส่งกลับไปยัง Controller
-
     return users;
 };
 
 // โปรไฟล์ของผู้ใช้ที่ล็อกอินอยู่ (id มาจาก token ไม่ได้มาจาก URL)
-// คะแนนความน่าเชื่อถือคำนวณใหม่จากประวัติจริงทุกครั้งที่เปิดโปรไฟล์ พร้อมที่มาของคะแนน
+// คำนวณที่มาของคะแนนครั้งเดียว แล้วอัปเดตคอลัมน์เก็บไว้เฉพาะเมื่อคะแนนเปลี่ยนจริง
 const getMyProfile = async (userId) => {
-    await trustScoreRepository.refreshTrustScore(userId);
     const profile = await userRepository.getProfileById(userId);
     if (!profile) {
         throw new AppError('ไม่เจอผู้ใช้งาน', 404);
     }
-    const trustBreakdown = await trustScoreRepository.getTrustBreakdown(userId);
-    return { ...profile, trust_breakdown: trustBreakdown };
+    const { trust_score: latestTrustScore, ...trustBreakdown } = await trustScoreRepository.getTrustBreakdown(userId);
+    if (profile.trust_score !== latestTrustScore) {
+        await trustScoreRepository.saveTrustScore(userId, latestTrustScore);
+    }
+    return { ...profile, trust_score: latestTrustScore, trust_breakdown: trustBreakdown };
 };
 
 // ช่องที่ไม่ได้กรอก (ข้อความว่าง) เก็บเป็น null ในฐานข้อมูล
@@ -65,34 +62,60 @@ const updateMyProfile = async (userId, profileData) => {
     return getMyProfile(userId);
 };
 
-// เปลี่ยนรูปโปรไฟล์: อัปโหลดรูปใหม่ขึ้น Cloudinary บันทึก URL ลง tb_users.profile แล้วลบรูปเก่าทิ้ง
-const updateMyAvatar = async (userId, file) => {
-    const oldAvatarUrl = await userRepository.getAvatarUrl(userId);
-    const uploaded = await incidentMediaService.uploadAvatarImage(file);
+// โปรไฟล์สาธารณะ (ใครก็ดูได้): ชื่อ รูป วันที่สมัคร คะแนนความน่าเชื่อถือ และผลงานที่เป็นบวก
+// ไม่บอกจำนวนรายงานที่ถูกปฏิเสธหรือถูกรายงาน (แสดงแค่คะแนนรวม) และอ่านอย่างเดียวไม่เขียน UPDATE บน GET
+const getPublicProfile = async (userId) => {
+    const user = await userRepository.getPublicProfileById(userId);
+    if (!user) {
+        throw new AppError('ไม่พบผู้ใช้นี้', 404);
+    }
+    const breakdown = await trustScoreRepository.getTrustBreakdown(userId);
+    return {
+        id: user.id,
+        name: user.name,
+        lastname: user.lastname,
+        profile: user.profile,
+        is_admin: user.role === 'admin',
+        trust_score: breakdown.trust_score,
+        created_at: user.created_at,
+        help_count: breakdown.help_count,
+        verified_report_count: breakdown.verified_report_count,
+        // คะแนนต่อครั้งของแต่ละอย่าง (หน้าโปรไฟล์ใช้แสดง "ช่วยสำเร็จ 2 ครั้ง +20")
+        trust_points: breakdown.points,
+    };
+};
 
+// เปลี่ยนรูปโปรไฟล์: ตรวจว่ามีผู้ใช้จริงก่อนอัปโหลดขึ้น Cloudinary แล้วสลับ URL แบบล็อกแถวเพื่อลบรูปเก่าให้ถูกใบ
+const updateMyAvatar = async (userId, file) => {
+    const existingUser = await userRepository.getUserById(userId);
+    if (!existingUser) {
+        throw new AppError('ไม่เจอผู้ใช้งาน', 404);
+    }
+
+    const uploaded = await incidentMediaService.uploadAvatarImage(file);
+    let updated;
     try {
-        const updated = await userRepository.updateAvatarUrl(userId, uploaded.media_url);
+        updated = await userRepository.updateAvatarUrl(userId, uploaded.media_url);
         if (!updated) {
             throw new AppError('ไม่เจอผู้ใช้งาน', 404);
         }
     } catch (error) {
-        // บันทึกไม่สำเร็จ: ลบรูปที่เพิ่งอัปโหลด จะได้ไม่ค้างบน Cloudinary
-        await incidentMediaService.deleteAvatarByUrl(uploaded.media_url).catch(() => {});
+        // บันทึกไม่สำเร็จ: ลบรูปที่เพิ่งอัปโหลดด้วย public_id โดยตรง จะได้ไม่ค้างบน Cloudinary
+        await incidentMediaService.deleteAvatarByPublicId(uploaded.public_id).catch(() => {});
         throw error;
     }
 
-    await removeOldAvatar(oldAvatarUrl);
+    await removeOldAvatar(updated.old_profile);
     return getMyProfile(userId);
 };
 
 // ลบรูปโปรไฟล์: กลับไปใช้ตัวอักษรแรกของชื่อแทน
 const removeMyAvatar = async (userId) => {
-    const oldAvatarUrl = await userRepository.getAvatarUrl(userId);
     const updated = await userRepository.updateAvatarUrl(userId, null);
     if (!updated) {
         throw new AppError('ไม่เจอผู้ใช้งาน', 404);
     }
-    await removeOldAvatar(oldAvatarUrl);
+    await removeOldAvatar(updated.old_profile);
     return getMyProfile(userId);
 };
 
@@ -209,6 +232,7 @@ module.exports = {
     updateMyProfile,
     updateMyAvatar,
     removeMyAvatar,
+    getPublicProfile,
     createUser,
     loginUser,
     verifyEmail,

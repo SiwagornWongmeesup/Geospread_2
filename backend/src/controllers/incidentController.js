@@ -87,9 +87,15 @@ const getIncidentDetail  = async (req, res, next) => {
 
 const getReportDetail = async (req, res, next) => {
     try {
+        // ล็อกอินอยู่ (optionalAuthMiddleware ใส่ req.user) จะได้รู้ว่าเป็นเจ้าของรายงานไหม
+        let viewerId = null;
+        if (req.user) {
+            viewerId = req.user.id;
+        }
         const reportDetail = await incidentService.getReportDetail(
             req.params.incidentId,
             req.params.reportId,
+            viewerId,
         );
 
         res.json({

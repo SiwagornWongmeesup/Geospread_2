@@ -8,6 +8,7 @@ const cors = require('cors');
 const userRoutes = require('./src/routes/userRoutes');
 const incidentRoutes = require('./src/routes/incidentRoutes');
 const helpRequestRoutes = require('./src/routes/helpRequestRoutes');
+const adminRoutes = require('./src/routes/adminRoutes');
 const errorHandler = require('./src/middlewares/errorHandler');
 
 const allowedOrigins = (process.env.FRONTEND_ORIGINS || 'http://localhost:3000,http://localhost:3001')
@@ -29,7 +30,8 @@ app.get('/', (req, res) => {
 
 app.use('/users', userRoutes);
 app.use('/incidents', incidentRoutes);
-app.use('/help-requests', helpRequestRoutes)
+app.use('/help-requests', helpRequestRoutes);
+app.use('/admin', adminRoutes);
 
 // 2. เรียกใช้ Global Error Handler ตรงบรรทัดสุดท้าย (สำคัญมาก ต้องอยู่ล่างสุด)
 app.use(errorHandler);

@@ -103,7 +103,44 @@ const createUserReportValidator = [
     validateRequest,
 ];
 
+// PATCH /help-requests/:helpRequestId — ทุกช่องไม่บังคับ (ส่งเฉพาะที่แก้)
+const updateHelpRequestValidator = [
+    helpRequestIdParam,
+    body('description')
+        .optional()
+        .isString().withMessage('รายละเอียดคำขอความช่วยเหลือต้องเป็นข้อความ')
+        .bail()
+        .trim()
+        .isLength({ min: 5, max: 1000 }).withMessage('รายละเอียดคำขอความช่วยเหลือต้องมี 5 ถึง 1000 ตัวอักษร'),
+    body('people_count')
+        .optional()
+        .isInt({ min: 1, max: 999 }).withMessage('จำนวนผู้ที่ต้องการความช่วยเหลือต้องอยู่ระหว่าง 1 ถึง 999 คน')
+        .toInt(),
+    body('lat')
+        .optional()
+        .isFloat({ min: -90, max: 90 }).withMessage('ละติจูดไม่ถูกต้อง')
+        .toFloat(),
+    body('lng')
+        .optional()
+        .isFloat({ min: -180, max: 180 }).withMessage('ลองจิจูดไม่ถูกต้อง')
+        .toFloat(),
+    // ย้ายหมุดต้องส่งทั้ง lat และ lng
+    body('lng').custom((lng, { req }) => {
+        const hasLat = req.body.lat !== undefined;
+        const hasLng = lng !== undefined;
+        if (hasLat !== hasLng) {
+            throw new Error('ต้องส่งทั้งละติจูดและลองจิจูด');
+        }
+        return true;
+    }),
+    body('location_source')
+        .optional()
+        .isIn(['device', 'map', 'unknown']).withMessage('แหล่งที่มาของตำแหน่งไม่ถูกต้อง'),
+    validateRequest,
+];
+
 module.exports = {
+    updateHelpRequestValidator,
     createHelpRequestValidator,
     helpRequestDetailValidator,
     createOfferValidator,

@@ -35,6 +35,16 @@ const updateMyProfile = async (req, res, next) => {
     }
 };
 
+// GET /users/:id/public — โปรไฟล์สาธารณะ (ไม่ต้องล็อกอิน)
+const getPublicProfile = async (req, res, next) => {
+    try {
+        const profile = await userService.getPublicProfile(Number(req.params.id));
+        res.status(200).json({ success: true, data: profile });
+    } catch (error) {
+        next(error);
+    }
+};
+
 // PUT /users/me/avatar — เปลี่ยนรูปโปรไฟล์ (multer ใส่ไฟล์ไว้ใน req.file)
 const updateMyAvatar = async (req, res, next) => {
     try {
@@ -144,6 +154,7 @@ module.exports = {
     updateMyProfile,
     updateMyAvatar,
     removeMyAvatar,
+    getPublicProfile,
     createUser,
     loginUser,
     verifyEmail,

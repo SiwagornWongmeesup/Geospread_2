@@ -70,6 +70,32 @@ const trustScoreSql = (userIdSql) => `GREATEST(0, LEAST(100,
     + ${TRUST_POINTS.perConfirmedUserReport} * ${confirmedUserReportCountSql(userIdSql)}
 ))`;
 
+// คำนวณคะแนนรวมจากตัวเลข breakdown ใน JS (สูตรเดียวกับ trustScoreSql เพื่อไม่ต้อง query ซ้ำ)
+const calculateTrustScoreFromBreakdown = (row) => {
+    let contactBonus = 0;
+    if (row.has_contact) {
+        contactBonus = TRUST_POINTS.contactBonus;
+    }
+    const rawScore =
+        TRUST_POINTS.perHelp * row.help_count
+        + TRUST_POINTS.perVerifiedReport * row.verified_report_count
+        + contactBonus
+        + TRUST_POINTS.perRejectedReport * row.rejected_report_count
+        + TRUST_POINTS.perConfirmedUserReport * row.confirmed_user_report_count;
+
+    if (rawScore < 0) return 0;
+    if (rawScore > 100) return 100;
+    return rawScore;
+};
+
+// บันทึกคะแนนที่คำนวณได้แล้วลง tb_users (ใช้เมื่อคะแนนเปลี่ยนจริงเท่านั้น)
+const saveTrustScore = async (userId, trustScore, queryable = db) => {
+    await queryable.query(
+        'UPDATE tb_users SET trust_score = $2 WHERE id = $1 AND trust_score IS DISTINCT FROM $2',
+        [userId, trustScore],
+    );
+};
+
 // คำนวณคะแนนใหม่ของผู้ใช้ 1 คน แล้วเขียนลง tb_users คืนคะแนนล่าสุด
 // queryable = db หรือ client ใน transaction
 const refreshTrustScore = async (userId, queryable = db) => {
@@ -83,17 +109,24 @@ const refreshTrustScore = async (userId, queryable = db) => {
     return result.rows[0]?.trust_score ?? 0;
 };
 
-// คำนวณคะแนนใหม่ของทุกคน (ใช้ตอน migration และก่อนแสดงหน้าจัดการผู้ใช้ของแอดมิน)
+// คำนวณคะแนนใหม่ของทุกคนในครั้งเดียวด้วย CTE (ไม่ประเมิน subquery ซ้ำสองรอบต่อแถว)
 const refreshAllTrustScores = async (queryable = db) => {
     const result = await queryable.query(
-        `UPDATE tb_users u
-         SET trust_score = ${trustScoreSql('u.id')}
-         WHERE u.trust_score IS DISTINCT FROM ${trustScoreSql('u.id')}`,
+        `WITH calculated AS (
+            SELECT u.id, ${trustScoreSql('u.id')} AS new_score
+            FROM tb_users u
+        )
+        UPDATE tb_users u
+        SET trust_score = calculated.new_score
+        FROM calculated
+        WHERE u.id = calculated.id
+          AND u.trust_score IS DISTINCT FROM calculated.new_score`,
     );
     return result.rowCount;
 };
 
 // ที่มาของคะแนน ไว้แสดงในหน้าโปรไฟล์ เช่น "ช่วยสำเร็จ 2 ครั้ง +20"
+// คำนวณ trust_score คืนมาด้วยในรอบเดียว เพื่อไม่ต้องเขียน UPDATE บน GET
 const getTrustBreakdown = async (userId) => {
     const result = await db.query(
         `SELECT
@@ -111,6 +144,7 @@ const getTrustBreakdown = async (userId) => {
         has_contact: row.has_contact,
         rejected_report_count: row.rejected_report_count,
         confirmed_user_report_count: row.confirmed_user_report_count,
+        trust_score: calculateTrustScoreFromBreakdown(row),
         points: TRUST_POINTS,
     };
 };
@@ -119,6 +153,8 @@ module.exports = {
     TRUST_POINTS,
     trustScoreSql,
     confirmedUserReportCountSql,
+    calculateTrustScoreFromBreakdown,
+    saveTrustScore,
     refreshTrustScore,
     refreshAllTrustScores,
     getTrustBreakdown,

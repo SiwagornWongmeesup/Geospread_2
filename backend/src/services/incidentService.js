@@ -225,7 +225,8 @@ const  getIncidentDetail = async (incidentId) => {
     return incidentDetail;
 };
 
-const getReportDetail = async (incidentId, reportId) => {
+// viewerId = ผู้ใช้ที่เปิดดู (ไม่ล็อกอิน = null) ใช้บอกว่าเป็นเจ้าของรายงาน และแก้ไข/ลบได้ไหม
+const getReportDetail = async (incidentId, reportId, viewerId = null) => {
     const reportDetail = await incidentRepository.findPublicReportById(
         incidentId,
         reportId,
@@ -234,7 +235,16 @@ const getReportDetail = async (incidentId, reportId) => {
     if (!reportDetail) {
         throw new AppError('ไม่พบรายงานนี้', 404);
     }
-    return reportDetail;
+
+    const isOwner = viewerId !== null && reportDetail.reporter_id === viewerId;
+    return {
+        ...reportDetail,
+        viewer: {
+            is_owner: isOwner,
+            // แก้ไข/ลบได้เฉพาะตอนรายงานยังรอตรวจสอบ
+            can_edit: isOwner && reportDetail.report_status === 'pending',
+        },
+    };
 };
 
 

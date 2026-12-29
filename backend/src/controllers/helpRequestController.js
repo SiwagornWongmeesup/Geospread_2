@@ -1,4 +1,4 @@
-const helpRequestService = require('../services/helprequestService');
+const helpRequestService = require('../services/helpRequestService');
 
 const createHelpRequest = async (req, res, next) => {
     try {
@@ -130,7 +130,60 @@ const createUserReport = async (req, res, next) => {
     }
 }
 
+// ช่องจาก multipart: ส่งมาครั้งเดียวได้ข้อความ ส่งหลายครั้งได้ array → แปลงเป็น array ของตัวเลขเสมอ
+const toIdList = (value) => {
+    if (value === undefined || value === null || value === '') {
+        return []
+    }
+    let list = value
+    if (!Array.isArray(value)) {
+        list = [value]
+    }
+    return list.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+}
+
+// PATCH /help-requests/:helpRequestId — เจ้าของแก้ไขคำขอ (ข้อความ จำนวนคน ตำแหน่ง รูป)
+const updateHelpRequest = async (req, res, next) => {
+    try {
+        let files = []
+        if (Array.isArray(req.files)) {
+            files = req.files
+        }
+        const detail = await helpRequestService.updateHelpRequestService({
+            helpRequestId: req.params.helpRequestId,
+            userId: req.user.id,
+            changes: {
+                description: req.body.description,
+                peopleCount: req.body.people_count,
+                lat: req.body.lat,
+                lng: req.body.lng,
+                locationSource: req.body.location_source,
+                removeMediaIds: toIdList(req.body.remove_media_ids),
+            },
+            files,
+        })
+        res.status(200).json({ success: true, message: 'แก้ไขคำขอแล้ว', data: detail })
+    } catch (err) {
+        next(err)
+    }
+}
+
+// DELETE /help-requests/:helpRequestId — เจ้าของลบคำขอ (ซ่อน เก็บประวัติไว้)
+const deleteHelpRequest = async (req, res, next) => {
+    try {
+        const result = await helpRequestService.deleteHelpRequestService({
+            helpRequestId: req.params.helpRequestId,
+            userId: req.user.id,
+        })
+        res.status(200).json({ success: true, message: 'ลบคำขอแล้ว', data: result })
+    } catch (err) {
+        next(err)
+    }
+}
+
 module.exports = {
+    updateHelpRequest,
+    deleteHelpRequest,
     createHelpRequest,
     getActiveHelpRequests,
     getMyHelp,

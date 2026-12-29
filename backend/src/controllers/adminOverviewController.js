@@ -2,7 +2,7 @@
 // รับ Request ของแดชบอร์ดผู้ดูแลระบบ แล้วส่งต่อให้ Service (ไม่มี Business Logic ในนี้)
 const adminOverviewService = require('../services/adminOverviewService');
 
-// GET /incidents/admin/overview
+// GET /admin/overview
 const getAdminOverview = async (req, res, next) => {
     try {
         const overview = await adminOverviewService.getAdminOverview();

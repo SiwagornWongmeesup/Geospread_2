@@ -1,6 +1,9 @@
 {
   "scripts": {
-    "dev": "node --watch webserver.js"
+    "start": "node webserver.js",
+    "dev": "node --watch webserver.js",
+    "migrate": "node db/migrate.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -1,25 +1,19 @@
 const express = require('express');
 const router = express.Router();
 const incidentController = require('../controllers/incidentController');
-const adminOverviewController = require('../controllers/adminOverviewController');
 const authMiddleware = require('../middlewares/authMiddleware');
-const checkRole = require('../middlewares/checkRole');
 const reportRateLimit = require('../middlewares/reportRateLimit');
 const uploadIncidentMedia = require('../middlewares/uploadIncidentMedia');
+const optionalAuthMiddleware = require('../middlewares/optionalAuthMiddleware');
+const reportOwnerController = require('../controllers/reportOwnerController');
+const { updateOwnReportValidator, withdrawOwnReportValidator } = require('../validators/reportOwnerValidator');
 const {
-    adminReviewQueueValidator,
-    adminOverviewValidator,
-    candidateDecisionValidator,
-    candidateGroupDecisionValidator,
-    createIncidentFromPendingReportValidator,
     incidentIdValidator,
     incidentReportIdValidator,
     incidentCatalogValidator,
     publicMapValidator,
-    rejectStandalonePendingReportValidator,
     reportTypeSuggestionCacheValidator,
     reportValidator,
-    separateReportValidator,
     suggestedTypesValidator,
 } = require('../validators/incidentValidator');
 
@@ -28,20 +22,21 @@ router.get('/catalog', incidentCatalogValidator, incidentController.getIncidentT
 router.get('/report-type-cache', reportTypeSuggestionCacheValidator, incidentController.getReportTypeSuggestionCache);
 router.get('/suggestions', suggestedTypesValidator, incidentController.getSuggestedIncidentTypes);
 router.get('/map', publicMapValidator, incidentController.getPublicMapItems);
-router.get('/:incidentId/reports/:reportId', incidentReportIdValidator, incidentController.getReportDetail);
+
+// ล็อกอินหรือไม่ก็ได้: ถ้าล็อกอินจะบอกว่าเป็นเจ้าของรายงาน และแก้ไข/ลบได้ไหม
+router.get('/:incidentId/reports/:reportId', optionalAuthMiddleware, incidentReportIdValidator, incidentController.getReportDetail);
+
+// GET /incidents/reports/:reportId — ข้อมูลรายงานของตัวเองสำหรับหน้าแก้ไข (เฉพาะเจ้าของ)
+router.get('/reports/:reportId', authMiddleware, withdrawOwnReportValidator, reportOwnerController.getOwnReportForEdit);
+
+// PATCH /incidents/reports/:reportId — เจ้าของแก้ไขรายงาน (multipart: description, lat, lng, remove_media_ids, media) ได้เฉพาะตอนรอตรวจสอบ
+router.patch('/reports/:reportId', authMiddleware, uploadIncidentMedia, updateOwnReportValidator, reportOwnerController.updateOwnReport);
+
+// DELETE /incidents/reports/:reportId — เจ้าของถอนรายงาน (ซ่อน เก็บประวัติไว้) ได้เฉพาะตอนรอตรวจสอบ
+router.delete('/reports/:reportId', authMiddleware, withdrawOwnReportValidator, reportOwnerController.withdrawOwnReport);
+
 router.get('/:incidentId', incidentIdValidator, incidentController.getIncidentDetail);
-
 router.post('/:incidentId/false-reports', authMiddleware, reportRateLimit, incidentIdValidator, incidentController.reportFalseIncident);
-
-// Candidate และ Candidate Group เป็นข้อมูลตรวจสอบภายใน ไม่เปิดให้ Community User เห็น
-// GET /incidents/admin/overview — ข้อมูลสรุปสำหรับแดชบอร์ดผู้ดูแลระบบ (เฉพาะ admin)
-router.get('/admin/overview', authMiddleware, checkRole('admin'), adminOverviewValidator, adminOverviewController.getAdminOverview);
-router.get('/admin/review-queue', authMiddleware, checkRole('admin'), adminReviewQueueValidator, incidentController.getAdminReviewQueue);
-router.patch('/admin/report-candidates/:candidateId', authMiddleware, checkRole('admin'), candidateDecisionValidator, incidentController.reviewReportCandidate);
-router.patch('/admin/candidate-groups/:candidateGroupId', authMiddleware, checkRole('admin'), candidateGroupDecisionValidator, incidentController.reviewCandidateGroup);
-router.post('/admin/pending-reports/:reportId/confirm-type', authMiddleware, checkRole('admin'), createIncidentFromPendingReportValidator, incidentController.createIncidentFromPendingReport);
-router.patch('/admin/pending-reports/:reportId/reject', authMiddleware, checkRole('admin'), rejectStandalonePendingReportValidator, incidentController.rejectStandalonePendingReport);
-router.post('/admin/reports/:reportId/separate', authMiddleware, checkRole('admin'), separateReportValidator, incidentController.separateReportFromIncident);
 
 // รายงานสร้างข้อมูลและไฟล์จริง จึงต้องผูกกับบัญชีผู้ใช้และจำกัดความถี่การส่ง
 router.post('/', authMiddleware, reportRateLimit, uploadIncidentMedia, reportValidator, incidentController.createIncident);

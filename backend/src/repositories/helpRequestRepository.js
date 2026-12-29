@@ -130,6 +130,7 @@ const getHelpRequestsByOwner = async (userId) => {
             ${activeOfferCountSql} AS offer_count
         FROM tb_help_requests request
         WHERE request.user_id = $1
+          AND request.request_status <> 'deleted'
         ORDER BY request.created_at DESC
         LIMIT 50`,
         [userId],
@@ -155,6 +156,7 @@ const getOffersByHelper = async (helperId) => {
         FROM tb_help_offers offer
         JOIN tb_help_requests request ON request.help_request_id = offer.help_request_id
         WHERE offer.helper_id = $1
+          AND request.request_status <> 'deleted'
         ORDER BY offer.created_at DESC
         LIMIT 50`,
         [helperId],
@@ -174,8 +176,8 @@ const createHelpRequestMedia = async ({ helpRequestId, mediaType, mediaUrl }, cl
     return result.rows[0];
 };
 
-const getHelpRequestMedia = async (helpRequestId) => {
-    const result = await db.query(
+const getHelpRequestMedia = async (helpRequestId, client = db) => {
+    const result = await client.query(
         `SELECT media_id, media_type, media_url, created_at
          FROM tb_help_request_media
          WHERE help_request_id = $1
@@ -183,6 +185,52 @@ const getHelpRequestMedia = async (helpRequestId) => {
         [helpRequestId],
     );
     return result.rows;
+};
+
+// ลบรูปของคำขอ (เฉพาะรูปที่เป็นของคำขอนี้จริง) คืนรูปที่ลบไป เพื่อเอาไปลบบน Cloudinary ต่อ
+const deleteHelpRequestMedia = async ({ helpRequestId, mediaIds }, client = db) => {
+    if (!mediaIds.length) {
+        return [];
+    }
+    const result = await client.query(
+        `DELETE FROM tb_help_request_media
+         WHERE help_request_id = $1 AND media_id = ANY($2::int[])
+         RETURNING media_id, media_type, media_url`,
+        [helpRequestId, mediaIds],
+    );
+    return result.rows;
+};
+
+// ---- แก้ไข / ลบ (ซ่อน) คำขอ โดยเจ้าของ ----
+
+// แก้ข้อความ จำนวนคน และตำแหน่ง (ช่องที่ไม่ได้ส่งมาใช้ค่าเดิม)
+const updateHelpRequestContent = async ({ helpRequestId, description, peopleCount, lat, lng, locationSource }, client) => {
+    await client.query(
+        `UPDATE tb_help_requests
+         SET description = COALESCE($2, description),
+             people_count = COALESCE($3, people_count),
+             help_location = CASE
+                 WHEN $4::float IS NULL OR $5::float IS NULL THEN help_location
+                 ELSE ST_SetSRID(ST_MakePoint($5, $4), 4326)
+             END,
+             location_source = COALESCE($6, location_source),
+             edited_at = CURRENT_TIMESTAMP,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE help_request_id = $1`,
+        [helpRequestId, description, peopleCount, lat, lng, locationSource],
+    );
+};
+
+// ลบคำขอ = ซ่อน (เก็บประวัติไว้ในฐานข้อมูล)
+const markHelpRequestDeleted = async (helpRequestId, client) => {
+    await client.query(
+        `UPDATE tb_help_requests
+         SET request_status = 'deleted',
+             deleted_at = CURRENT_TIMESTAMP,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE help_request_id = $1`,
+        [helpRequestId],
+    );
 };
 
 // ---- รายละเอียดคำขอ ----
@@ -207,12 +255,16 @@ const getHelpRequestById = async (helpRequestId, client = db) => {
             request.accepted_at,
             request.resolved_at,
             request.cancelled_at,
+            request.edited_at,
             request.share_phone,
             request.share_line,
             request.expires_at,
             (request.expires_at <= NOW()) AS is_expired,
             request.created_at,
             NULLIF(TRIM(CONCAT_WS(' ', requester.name, requester.lastname)), '') AS requester_name,
+            -- คะแนนความน่าเชื่อถือปัจจุบันของผู้ขอ (แสดงในหน้ารายละเอียด ให้ผู้ช่วยใช้ประกอบการตัดสินใจ)
+            CASE WHEN request.user_id IS NULL THEN NULL
+                 ELSE ${trustScoreSql('request.user_id')} END AS requester_trust_score,
             NULLIF(TRIM(requester.phone), '') AS requester_phone,
             NULLIF(TRIM(requester.line_id), '') AS requester_line_id,
             ${activeOfferCountSql} AS offer_count
@@ -343,8 +395,8 @@ const findAcceptedOffer = async (helpRequestId, client = db) => {
 // ---- ข้อจำกัดการใช้งาน ----
 
 // คำขอของผู้ใช้ที่ยังเปิดอยู่ (รอความช่วยเหลือ / มีผู้ช่วยแล้ว และยังไม่หมดอายุ)
-const getOpenRequestsByOwner = async (userId) => {
-    const result = await db.query(
+const getOpenRequestsByOwner = async (userId, client = db) => {
+    const result = await client.query(
         `SELECT help_request_id, help_type
          FROM tb_help_requests
          WHERE user_id = $1
@@ -356,8 +408,8 @@ const getOpenRequestsByOwner = async (userId) => {
 };
 
 // จำนวนคำขอที่ผู้ใช้ส่งใน 24 ชั่วโมงที่ผ่านมา (รวมที่ยกเลิกแล้ว)
-const countRequestsInLastDay = async (userId) => {
-    const result = await db.query(
+const countRequestsInLastDay = async (userId, client = db) => {
+    const result = await client.query(
         `SELECT COUNT(*)::int AS count
          FROM tb_help_requests
          WHERE user_id = $1
@@ -368,8 +420,8 @@ const countRequestsInLastDay = async (userId) => {
 };
 
 // ข้อเสนอของผู้ช่วยที่ยังมีผล: รอผู้ขอตอบ หรือได้รับเลือกและคำขอยังไม่ปิด
-const countActiveOffersByHelper = async (helperId) => {
-    const result = await db.query(
+const countActiveOffersByHelper = async (helperId, client = db) => {
+    const result = await client.query(
         `SELECT COUNT(*)::int AS count
          FROM tb_help_offers offer
          JOIN tb_help_requests request ON request.help_request_id = offer.help_request_id
@@ -479,6 +531,9 @@ module.exports = {
     getHelpRequestsByOwner,
     getOffersByHelper,
     createHelpRequestMedia,
+    deleteHelpRequestMedia,
+    updateHelpRequestContent,
+    markHelpRequestDeleted,
     getHelpRequestMedia,
     getHelpRequestById,
     lockHelpRequest,
