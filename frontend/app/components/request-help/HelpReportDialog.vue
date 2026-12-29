@@ -54,9 +54,7 @@ const emit = defineEmits(['close', 'reported'])
 const REASONS = ['asked_money', 'no_show', 'fake_request', 'harassment', 'other']
 
 const { t } = useLocale()
-const { getToken } = useAuth()
-const config = useRuntimeConfig()
-const apiBase = config.public.apiBase || 'http://localhost:5000'
+const { submitHelpUserReport } = useHelpRequests()
 const titleId = useId()
 
 const dialogElement = ref(null)
@@ -98,10 +96,11 @@ const sendReport = async () => {
   isSending.value = true
   errorMessage.value = ''
   try {
-    await $fetch(`${apiBase}/help-requests/${props.helpRequestId}/reports`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${getToken()}` },
-      body: { offer_id: props.offerId, reason: reason.value, details: details.value.trim() },
+    await submitHelpUserReport({
+      helpRequestId: props.helpRequestId,
+      offerId: props.offerId,
+      reason: reason.value,
+      details: details.value,
     })
     isDone.value = true
   } catch (error) {

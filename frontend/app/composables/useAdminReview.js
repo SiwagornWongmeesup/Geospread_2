@@ -4,7 +4,15 @@ const emptyQueue = () => ({
   pending_reports: [],
 })
 
-const messageFromError = (error, fallback) => error?.data?.message ?? fallback
+const messageFromError = (error, fallback) => {
+  if (error?.data?.message) {
+    return error.data.message
+  }
+  if (error?.isMissingToken && error?.message) {
+    return error.message
+  }
+  return fallback
+}
 
 export const useAdminReview = () => {
   const queue = useState('admin-review-queue', emptyQueue)
@@ -14,20 +22,14 @@ export const useAdminReview = () => {
   const error = useState('admin-review-error', () => '')
   const notice = useState('admin-review-notice', () => '')
 
-  const config = useRuntimeConfig()
-  const { getToken } = useAuth()
+  const { request, authRequest } = useApi()
   const { t } = useLocale()
 
   const authorizedFetch = (path, options = {}) => {
-    const token = getToken()
-    if (!token) throw new Error(t('review.noSession'))
-
-    return $fetch(`${config.public.apiBase}${path}`, {
+    return authRequest(path, {
       ...options,
-      headers: {
-        ...options.headers,
-        Authorization: `Bearer ${token}`,
-      },
+      requireToken: true,
+      missingTokenMessage: t('review.noSession'),
     })
   }
 
@@ -37,8 +39,8 @@ export const useAdminReview = () => {
 
     try {
       const [queueResponse, catalogResponse] = await Promise.all([
-        authorizedFetch('/incidents/admin/review-queue'),
-        $fetch(`${config.public.apiBase}/incidents/catalog`),
+        authorizedFetch('/admin/review-queue'),
+        request('/incidents/catalog'),
       ])
 
       queue.value = { ...emptyQueue(), ...(queueResponse.data ?? {}) }
@@ -72,7 +74,7 @@ export const useAdminReview = () => {
 
   const reviewCandidate = ({ candidateId, action }) => submit({
     key: `candidate-${candidateId}-${action}`,
-    path: `/incidents/admin/report-candidates/${candidateId}`,
+    path: `/admin/report-candidates/${candidateId}`,
     method: 'PATCH',
     body: { action },
     successMessage: t('review.savedReport'),
@@ -80,7 +82,7 @@ export const useAdminReview = () => {
 
   const reviewCandidateGroup = ({ candidateGroupId, action, typeId }) => submit({
     key: `group-${candidateGroupId}-${action}`,
-    path: `/incidents/admin/candidate-groups/${candidateGroupId}`,
+    path: `/admin/candidate-groups/${candidateGroupId}`,
     method: 'PATCH',
     body: { action, ...(action === 'accept' ? { type_id: Number(typeId) } : {}) },
     successMessage: t('review.savedGroup'),
@@ -88,7 +90,7 @@ export const useAdminReview = () => {
 
   const createFromPendingReport = ({ reportId, typeId }) => submit({
     key: `pending-${reportId}-confirm`,
-    path: `/incidents/admin/pending-reports/${reportId}/confirm-type`,
+    path: `/admin/pending-reports/${reportId}/confirm-type`,
     method: 'POST',
     body: { type_id: Number(typeId) },
     successMessage: t('review.savedType'),
@@ -96,7 +98,7 @@ export const useAdminReview = () => {
 
   const rejectPendingReport = ({ reportId }) => submit({
     key: `pending-${reportId}-reject`,
-    path: `/incidents/admin/pending-reports/${reportId}/reject`,
+    path: `/admin/pending-reports/${reportId}/reject`,
     method: 'PATCH',
     body: {},
     successMessage: t('review.rejected'),

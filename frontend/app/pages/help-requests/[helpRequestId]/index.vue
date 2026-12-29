@@ -10,6 +10,7 @@ import VueEasyLightbox from 'vue-easy-lightbox'
 import LoginRequiredNotice from '~/components/common/LoginRequiredNotice.vue'
 import HelpContactCard from '~/components/request-help/HelpContactCard.vue'
 import EmergencyCallStrip from '~/components/common/EmergencyCallStrip.vue'
+import PostActionsMenu from '~/components/common/PostActionsMenu.vue'
 import MapboxMap from '~/components/map/MapboxMap.vue'
 import HelpOwnerPanel from '~/components/request-help/HelpOwnerPanel.vue'
 import HelpReportDialog from '~/components/request-help/HelpReportDialog.vue'
@@ -219,7 +220,7 @@ const goToLightboxImage = (index) => {
 
 // ---- เสนอช่วยเหลือ (ผู้ช่วย) ----
 
-const emptyViewer = { is_logged_in: false, is_owner: false, is_accepted_helper: false, my_offer: null, can_offer: false, can_report_requester: false }
+const emptyViewer = { is_logged_in: false, is_owner: false, is_accepted_helper: false, my_offer: null, can_offer: false, can_report_requester: false, can_edit: false }
 const viewer = computed(() => request.value?.viewer ?? emptyViewer)
 const offerMessage = ref('')
 const isSendingOffer = ref(false)
@@ -306,6 +307,25 @@ const myOfferClosedText = computed(() => {
   }
   return t('helpDetail.yourOfferDeclined')
 })
+
+// ---- เจ้าของคำขอ: ลบคำขอ (เมนู ⋮) ----
+
+const isDeletingRequest = ref(false)
+const deleteRequestError = ref('')
+
+// ลบ = ซ่อน (เก็บประวัติไว้) ข้อเสนอที่ยังรอถูกปฏิเสธ แล้วกลับไปหน้ารายการคำขอ
+const deleteRequest = async () => {
+  isDeletingRequest.value = true
+  deleteRequestError.value = ''
+  try {
+    await $fetch(`${apiBase}/help-requests/${helpRequestId.value}`, { method: 'DELETE', headers: authHeaders() })
+    navigateTo('/help-requests')
+  } catch (error) {
+    deleteRequestError.value = getApiErrorMessage(error, t('postActions.deleteFailed'))
+  } finally {
+    isDeletingRequest.value = false
+  }
+}
 
 // ---- รายงานผู้ใช้ ----
 
@@ -397,7 +417,20 @@ watch(helpRequestId, loadRequest)
             <div class="help-detail__title-text">
               <span class="help-detail__status" :class="`help-detail__status--${statusKey}`">{{ t(`helpDetail.status.${statusKey}`) }}</span>
               <h1>{{ requestTitle }}</h1>
+              <span v-if="request.edited_at" class="help-detail__edited">{{ t('postEdit.editedLabel') }}</span>
             </div>
+            <!-- เจ้าของคำขอ (ยังรอความช่วยเหลือ): แก้ไข / ลบ -->
+            <PostActionsMenu
+              v-if="viewer.can_edit"
+              class="help-detail__menu"
+              :edit-to="`/help-requests/${request.help_request_id}/edit`"
+              :confirm-title="t('postActions.confirmHelpTitle')"
+              :confirm-text="t('postActions.confirmHelpText')"
+              :is-deleting="isDeletingRequest"
+              :error-message="deleteRequestError"
+              @confirm-delete="deleteRequest"
+              @dialog-closed="deleteRequestError = ''"
+            />
           </div>
 
           <dl class="help-detail__facts">
@@ -407,9 +440,16 @@ watch(helpRequestId, loadRequest)
             </div>
             <div class="help-detail__fact">
               <dt>{{ t('helpDetail.factRequester') }}</dt>
-              <dd class="help-detail__requester">
-                <span class="help-detail__avatar" aria-hidden="true">{{ requesterInitial }}</span>
-                <span>{{ requesterName }}</span>
+              <dd>
+                <!-- กดชื่อผู้ขอ: ไปหน้าโปรไฟล์ดูคะแนนความน่าเชื่อถือ -->
+                <NuxtLink v-if="request.requester_id" :to="`/users/${request.requester_id}`" class="help-detail__requester help-detail__requester--link">
+                  <span class="help-detail__avatar" aria-hidden="true">{{ requesterInitial }}</span>
+                  <span>{{ requesterName }}</span>
+                </NuxtLink>
+                <span v-else class="help-detail__requester">
+                  <span class="help-detail__avatar" aria-hidden="true">{{ requesterInitial }}</span>
+                  <span>{{ requesterName }}</span>
+                </span>
               </dd>
             </div>
             <div class="help-detail__fact">
@@ -756,9 +796,22 @@ watch(helpRequestId, loadRequest)
 
 .help-detail__title-text {
   display: grid;
+  flex: 1;
   justify-items: start;
   gap: 8px;
   min-width: 0;
+}
+
+/* ปุ่ม ⋮ ของเจ้าของ ชิดขวาบนของการ์ด */
+.help-detail__menu {
+  align-self: flex-start;
+}
+
+/* ป้าย "แก้ไขแล้ว" ใต้ชื่อคำขอ */
+.help-detail__edited {
+  color: var(--gs-muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .help-detail__icon {
@@ -882,6 +935,23 @@ watch(helpRequestId, loadRequest)
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   line-height: 1;
+}
+
+/* ชื่อผู้ขอแบบกดได้ (ไปหน้าโปรไฟล์) */
+.help-detail__requester--link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.help-detail__requester--link:hover span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.help-detail__requester--link:focus-visible {
+  outline: none;
+  border-radius: 6px;
+  box-shadow: var(--gs-focus);
 }
 
 .help-detail__requester {

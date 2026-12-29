@@ -66,6 +66,7 @@ export const getRecommendedIncidentTypes = (description, cachedKeywordTypes = []
 }
 
 export const useReportIncident = () => {
+  const { request, authRequest } = useApi()
   const userSelectedType = useState('report-incident-user-selected-type', () => null)
   const incidentLocation = useState('report-incident-location', () => null)
   const reporterLocation = useState('report-incident-reporter-location', () => null)
@@ -129,6 +130,20 @@ export const useReportIncident = () => {
     reporterLocation.value = normalize(reporter)
   }
 
+  // โหลด cache หมวดหมู่ + ประเภท + คำสำคัญสำหรับหน้าแจ้งเหตุ
+  const fetchReportTypeCache = async () => {
+    const response = await request('/incidents/report-type-cache')
+    return response.data
+  }
+
+  // ส่งรายงานเหตุการณ์พร้อมไฟล์สื่อ (FormData)
+  const submitIncidentReport = async (formData) => {
+    return authRequest('/incidents', {
+      method: 'POST',
+      body: formData,
+    })
+  }
+
   return {
     userSelectedTypeId,
     userSelectedType,
@@ -139,5 +154,7 @@ export const useReportIncident = () => {
     setIncidentLocation,
     setReporterLocation,
     restoreLocations,
+    fetchReportTypeCache,
+    submitIncidentReport,
   }
 }

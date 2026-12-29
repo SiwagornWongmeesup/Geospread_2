@@ -9,6 +9,7 @@ import 'mapbox-gl/dist/mapbox-gl.css'
 import IncidentMapPopup from './IncidentMapPopup.vue'
 import HelpRequestMapPopup from './HelpRequestMapPopup.vue'
 import { usePlaceNames } from '~/composables/usePlaceNames'
+import { getCurrentUserId } from '~/composables/useHomeDashboard'
 
 const config = useRuntimeConfig()
 // popup สร้างด้วย createApp แยกต่างหาก เรียก composable ของ Nuxt เองไม่ได้
@@ -56,7 +57,10 @@ const props = defineProps({
   showPopup: { type: Boolean, default: true },
 })
 
-const emit = defineEmits(['select-item', 'select-group', 'location-select', 'close-popup', 'open-report', 'open-help-request'])
+const emit = defineEmits(['select-item', 'select-group', 'location-select', 'close-popup', 'open-report', 'open-help-request', 'open-profile', 'edit-report'])
+
+// id ผู้ใช้ที่ล็อกอินอยู่ ส่งให้ popup แสดงปุ่มแก้ไขในรายงานของตัวเอง
+const { getUser } = useAuth()
 
 const toNumber = (value) => {
   const number = Number(value)
@@ -130,6 +134,11 @@ const renderIncidentPopup = () => {
       t,
       onClose: () => clearIncidentPopup({ notifyParent: true }),
       onOpenReport: ({ incidentId, reportId }) => {emit('open-report', { incidentId, reportId })},
+      // กดชื่อคนรายงาน: ส่ง id ขึ้นไปให้หน้าแม่เปิดโปรไฟล์
+      onOpenProfile: (userId) => { emit('open-profile', userId) },
+      currentUserId: getCurrentUserId(getUser),
+      // กดแก้ไขรายงานของตัวเอง: ส่ง id ขึ้นไปให้หน้าแม่เปิดหน้าแก้ไข
+      onEditReport: (reportId) => { emit('edit-report', reportId) },
     })
   }
 

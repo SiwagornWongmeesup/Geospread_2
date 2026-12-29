@@ -47,8 +47,8 @@ const toProfile = (user, isLoaded) => {
 }
 
 export const useProfile = () => {
-  const config = useRuntimeConfig()
-  const { getUser, getToken } = useAuth()
+  const { authRequest } = useApi()
+  const { getUser } = useAuth()
   const { t } = useLocale()
   const profile = useState('profile-data', () => null)
   const isLoadingProfile = useState('profile-loading', () => false)
@@ -79,9 +79,7 @@ export const useProfile = () => {
 
     isLoadingProfile.value = true
     try {
-      const response = await $fetch(`${config.public.apiBase}/users/me`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      })
+      const response = await authRequest('/users/me')
       clearOldStoredEdits()
       profile.value = toProfile(response.data, true)
     } catch (error) {
@@ -121,16 +119,14 @@ export const useProfile = () => {
 
   // ส่งรูปโปรไฟล์ไป API (คืนคำตอบของ API หรือ null ถ้าไม่ได้เปลี่ยนรูป)
   const saveAvatar = async (changes) => {
-    const avatarApi = `${config.public.apiBase}/users/me/avatar`
-    const headers = { Authorization: `Bearer ${getToken()}` }
     if (changes.avatarFile) {
       const formData = new FormData()
       formData.append('avatar', changes.avatarFile)
-      return $fetch(avatarApi, { method: 'PUT', headers, body: formData })
+      return authRequest('/users/me/avatar', { method: 'PUT', body: formData })
     }
     const hadAvatar = Boolean(profile.value?.avatarUrl)
     if ('avatarUrl' in changes && !changes.avatarUrl && hadAvatar) {
-      return $fetch(avatarApi, { method: 'DELETE', headers })
+      return authRequest('/users/me/avatar', { method: 'DELETE' })
     }
     return null
   }
@@ -147,19 +143,19 @@ export const useProfile = () => {
         line_id: pickValue(changes, 'lineId'),
         instagram: pickValue(changes, 'instagram'),
       }
-      const response = await $fetch(`${config.public.apiBase}/users/me`, {
+      const response = await authRequest('/users/me', {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${getToken()}` },
         body,
       })
 
+      // อัปเดตข้อมูลข้อความลงหน้าจอก่อน เผื่อขั้นตอนอัปโหลด/ลบรูปล้มเหลว ข้อมูลที่บันทึกแล้วจะได้ไม่ค้างเป็นค่าเก่า
+      profile.value = toProfile(response.data, true)
+
       // รูปโปรไฟล์: เลือกรูปใหม่ = อัปโหลด, กดลบรูป = ลบ, ไม่ได้แตะ = ไม่ต้องทำอะไร
       const avatarResponse = await saveAvatar(changes)
-      let latest = response.data
       if (avatarResponse) {
-        latest = avatarResponse.data
+        profile.value = toProfile(avatarResponse.data, true)
       }
-      profile.value = toProfile(latest, true)
       return true
     } catch (error) {
       console.error('Unable to save profile', error)

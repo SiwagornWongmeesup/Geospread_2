@@ -118,7 +118,7 @@ const trustLevelLabel = computed(() => t(`trustLevels.${trustLevel.value}`))
 // รายการที่มาของคะแนนจาก GET /users/me (trust_breakdown) เช่น "ช่วยเหลือสำเร็จ 2 ครั้ง +20"
 const trustItems = computed(() => {
   const breakdown = props.account?.trustBreakdown
-  if (!breakdown) {
+  if (!breakdown || !breakdown.points) {
     return []
   }
   const points = breakdown.points

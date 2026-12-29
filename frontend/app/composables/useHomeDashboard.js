@@ -167,6 +167,9 @@ const normalizePendingReport = (report, t) => ({
   reportCount: 1,
   imageCount: Number(report.image_count) || 0,
   reporterName: report.reporter_name || null,
+  // id และคะแนนความน่าเชื่อถือของคนรายงาน ใช้แสดงใน popup และเปิดโปรไฟล์
+  reporterId: report.reporter_id ?? null,
+  reporterTrustScore: report.reporter_trust_score ?? null,
   reporterLabel: report.reporter_name || t('common.community'),
   location: formatCoordinate(report.lat, report.lng, t),
   areaLabel: report.location_name || report.area_name || report.province_name || t('place.reportedArea'),
@@ -226,6 +229,29 @@ const normalizeHelpRequest = (helpRequest, t) => {
 
 // เปิดหน้ารายละเอียดคำขอความช่วยเหลือ (offer = true → ไปที่กล่องเสนอช่วยทันที)
 // ใช้จากปุ่มใน popup ของหมุด ทั้งบนคอมและมือถือ
+// เปิดหน้าแก้ไขรายงานของตัวเอง (กดจาก popup บนแผนที่)
+export const openReportEditor = (reportId) => {
+  if (!reportId) {
+    return
+  }
+  navigateTo(`/reports/${reportId}/edit`)
+}
+
+// id ของผู้ใช้ที่ล็อกอินอยู่ (cookie user เก็บได้ 2 แบบ: { user: {...} } หรือ {...} ตรงๆ) ไม่ล็อกอิน = null
+export const getCurrentUserId = (getUser) => {
+  const saved = getUser()
+  const user = saved?.user ?? saved
+  return user?.id ?? null
+}
+
+// เปิดหน้าโปรไฟล์สาธารณะของคนโพสต์ (ดูคะแนนความน่าเชื่อถือ)
+export const openUserProfile = (userId) => {
+  if (!userId) {
+    return
+  }
+  navigateTo(`/users/${userId}`)
+}
+
 export const openHelpRequestPage = ({ helpRequestId, offer }) => {
   if (!helpRequestId) {
     return

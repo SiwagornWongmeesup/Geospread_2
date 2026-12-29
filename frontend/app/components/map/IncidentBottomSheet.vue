@@ -37,6 +37,9 @@
         in-sheet
         @close="$emit('close')"
         @open-report="(report) => $emit('open-report', report)"
+        @open-profile="openUserProfile"
+        :current-user-id="currentUserId"
+        @edit-report="openReportEditor"
       />
 
       <!-- คู่มือย่อของประเภทเหตุนี้ (แสดงเฉพาะประเภทที่มีไฟล์คู่มือ) -->
@@ -54,7 +57,7 @@ import HelpRequestMapPopup from '~/components/map/HelpRequestMapPopup.vue'
 import QuickGuide from '~/components/guide/QuickGuide.vue'
 import { getEmergencyGuideForType } from '~/utils/emergencyGuides'
 import { usePlaceNames } from '~/composables/usePlaceNames'
-import { openHelpRequestPage } from '~/composables/useHomeDashboard'
+import { openHelpRequestPage, openUserProfile, openReportEditor, getCurrentUserId } from '~/composables/useHomeDashboard'
 
 const props = defineProps({
   // เหตุการณ์ที่เลือกอยู่ ถ้าเป็น null จะซ่อน sheet
@@ -67,6 +70,9 @@ defineEmits(['close', 'open-report'])
 
 const { loadPlaceNames, getPlaceLabel } = usePlaceNames()
 const { t, locale } = useLocale()
+// id ผู้ใช้ที่ล็อกอินอยู่ ใช้แสดงปุ่มแก้ไขในรายงานของตัวเอง
+const { getUser } = useAuth()
+const currentUserId = computed(() => getCurrentUserId(getUser))
 
 const emergencyGuide = computed(() => {
   if (!props.incident || props.incident.kind === 'help_request' || !props.incident.typeCode) return null

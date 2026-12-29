@@ -4,6 +4,8 @@ import VueEasyLightbox from 'vue-easy-lightbox'
 import { getIncidentIconUrl } from '~/composables/useIncidentIcon'
 import { usePlaceNames } from '~/composables/usePlaceNames'
 import { getReportStatusTone } from '~/composables/useHomeDashboard'
+import PostActionsMenu from '~/components/common/PostActionsMenu.vue'
+import { getApiErrorMessage } from '~/utils/apiError'
 
 definePageMeta({
   showRightPanel: false,
@@ -158,8 +160,9 @@ const loadReport = async () => {
   isLoading.value = true
 
   try {
+    // ส่ง token ไปด้วยถ้าล็อกอินอยู่ backend จะได้บอกว่าเป็นเจ้าของรายงาน (แก้ไข/ลบได้ไหม)
     const [reportResponse, incidentResponse] = await Promise.all([
-      $fetch(`${apiBase}/incidents/${incidentId.value}/reports/${reportId.value}`),
+      $fetch(`${apiBase}/incidents/${incidentId.value}/reports/${reportId.value}`, { headers: authHeaders() }),
       $fetch(`${apiBase}/incidents/${incidentId.value}`),
     ])
 
@@ -175,6 +178,34 @@ const loadReport = async () => {
 
 const goBackToMap = () => {
   navigateTo('/')
+}
+
+// ---- เจ้าของรายงาน: แก้ไข / ลบ (เมนู ⋮) ----
+
+const { getToken } = useAuth()
+const authHeaders = () => {
+  const token = getToken()
+  if (!token) {
+    return {}
+  }
+  return { Authorization: `Bearer ${token}` }
+}
+
+const isDeletingReport = ref(false)
+const deleteReportError = ref('')
+
+// ลบรายงาน = ซ่อน (เก็บประวัติไว้) แล้วกลับหน้าแผนที่
+const deleteReport = async () => {
+  isDeletingReport.value = true
+  deleteReportError.value = ''
+  try {
+    await $fetch(`${apiBase}/incidents/reports/${reportId.value}`, { method: 'DELETE', headers: authHeaders() })
+    navigateTo('/')
+  } catch (error) {
+    deleteReportError.value = getApiErrorMessage(error, t('postActions.deleteFailed'))
+  } finally {
+    isDeletingReport.value = false
+  }
 }
 
 onMounted(() => {
@@ -212,7 +243,20 @@ watch([incidentId, reportId], () => {
             </div>
             <h1 id="report-detail-title">{{ incidentTitle }}</h1>
             <span>{{ t(`status.${getReportStatusTone(report?.report_status)}`) }}</span>
+            <!-- เจ้าของรายงาน (ยังรอตรวจสอบ): แก้ไข / ลบ -->
+            <PostActionsMenu
+              v-if="report.viewer?.can_edit"
+              class="report-detail__menu"
+              :edit-to="`/reports/${report.report_id}/edit`"
+              :confirm-title="t('postActions.confirmReportTitle')"
+              :confirm-text="t('postActions.confirmReportText')"
+              :is-deleting="isDeletingReport"
+              :error-message="deleteReportError"
+              @confirm-delete="deleteReport"
+              @dialog-closed="deleteReportError = ''"
+            />
           </div>
+          <p v-if="report.edited_at" class="report-detail__edited">{{ t('postEdit.editedLabel') }}</p>
 
           <p v-if="incidentEndedLabel" class="report-detail__ended" role="status">
             {{ incidentEndedLabel }}
@@ -225,7 +269,11 @@ watch([incidentId, reportId], () => {
               <span v-else>{{ reporterInitial }}</span>
             </div>
 
-            <strong>{{ report.reporter_name || t('reportDetail.anonymousReporter') }}</strong>
+            <!-- กดชื่อคนรายงาน: ไปหน้าโปรไฟล์ดูคะแนนความน่าเชื่อถือ -->
+            <NuxtLink v-if="report.reporter_id" :to="`/users/${report.reporter_id}`" class="report-detail__reporter-link">
+              {{ report.reporter_name || t('reportDetail.anonymousReporter') }}
+            </NuxtLink>
+            <strong v-else>{{ report.reporter_name || t('reportDetail.anonymousReporter') }}</strong>
             <span class="report-detail__separator" aria-hidden="true">•</span>
             <time :datetime="report.created_at">{{ t('reportDetail.reportedAt', { time: formattedCreatedAt }) }}</time>
             <span class="report-detail__separator" aria-hidden="true">•</span>
@@ -439,6 +487,19 @@ watch([incidentId, reportId], () => {
   object-fit: contain;
 }
 
+/* ปุ่ม ⋮ ของเจ้าของรายงาน ชิดขวาสุดของแถวหัวข้อ */
+.report-detail__menu {
+  margin-left: auto;
+}
+
+/* ป้าย "แก้ไขแล้ว" ใต้หัวข้อ */
+.report-detail__edited {
+  margin: 6px 0 0;
+  color: #6681a6;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .report-detail__type-row p {
   margin: 0;
   color: #1a5ea8;
@@ -514,9 +575,26 @@ watch([incidentId, reportId], () => {
   object-fit: cover;
 }
 
-.report-detail__byline strong {
+.report-detail__byline strong,
+.report-detail__reporter-link {
   color: #183e78;
   font-weight: 850;
+}
+
+/* ชื่อคนรายงานแบบกดได้ (ไปหน้าโปรไฟล์) */
+.report-detail__reporter-link {
+  text-decoration: none;
+}
+
+.report-detail__reporter-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.report-detail__reporter-link:focus-visible {
+  outline: 2px solid #1479ef;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .report-detail__separator {

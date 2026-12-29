@@ -85,8 +85,7 @@ const toUserRow = (user) => {
 }
 
 export const useAdminUsers = () => {
-  const config = useRuntimeConfig()
-  const { getToken } = useAuth()
+  const { authRequest } = useApi()
 
   const users = useState('admin-users', () => [])
   const isLoading = useState('admin-users-loading', () => false)
@@ -98,9 +97,7 @@ export const useAdminUsers = () => {
     errorKey.value = ''
 
     try {
-      const response = await $fetch(`${config.public.apiBase}/users`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      })
+      const response = await authRequest('/users')
       const rawUsers = response.data ?? []
       users.value = rawUsers.map(toUserRow)
     } catch (error) {

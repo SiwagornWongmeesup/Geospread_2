@@ -81,7 +81,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 const props = defineProps({
   location: { type: Object, default: null },
   // มือถือแบ่งเป็นขั้นตอน: ส่ง id ของขั้นที่จะแสดง ('type' | 'details' | 'media') ถ้าเป็น null แสดงทุกส่วน (คอม)
@@ -117,9 +117,8 @@ const showSection = (sectionStep) => {
   return props.step === sectionStep
 }
 
-const config = useRuntimeConfig()
-const apiBase = config.public.apiBase || 'http://localhost:5000'
 const { getToken } = useAuth()
+const { createHelpRequest } = useHelpRequests()
 const { t } = useLocale()
 // ส่งคำขอเสร็จแล้วบอกหน้าหลักว่าให้โฟกัสหมุดไหนบนแผนที่
 const { setPendingMapFocus } = useHomeDashboard()
@@ -134,6 +133,17 @@ const types = [
 ]
 // ไม่เลือกประเภทไว้ให้ก่อน คนที่รีบจะได้ไม่ส่งผิดประเภทโดยไม่ตั้งใจ
 const type = ref(''); const customType = ref(''); const details = ref(''); const fileInput = ref(null); const selectedFiles = ref([]); const feedback = ref('')
+
+// ถ้าโหลดโควตาเสร็จแล้วพบว่าประเภทที่ผู้ใช้เพิ่งกดเลือกไว้มีคำขอเปิดอยู่แล้ว ให้ล้างการเลือกทันที
+watch(
+  () => props.openTypes,
+  () => {
+    if (type.value && isTypeOpen(type.value)) {
+      type.value = ''
+    }
+  },
+  { deep: true },
+)
 const isSubmitting = ref(false)
 // จำนวนคนที่ต้องการความช่วยเหลือ (ผู้ใช้พิมพ์เอง เริ่มต้นที่ 1)
 const peopleCount = ref(1)
@@ -184,6 +194,9 @@ const validateStep = (stepId) => {
     if (!type.value) {
       return { field: 'type', message: t('requestHelp.needType') }
     }
+    if (isTypeOpen(type.value)) {
+      return { field: 'type', message: t('requestHelp.typeAlreadyOpen') }
+    }
     if (type.value === 'other' && !customType.value.trim()) {
       return { field: 'other', message: t('requestHelp.needOtherType') }
     }
@@ -218,6 +231,11 @@ const submit = async () => {
 
   if (!type.value) {
     feedback.value = t('requestHelp.needType')
+    return
+  }
+
+  if (isTypeOpen(type.value)) {
+    feedback.value = t('requestHelp.typeAlreadyOpen')
     return
   }
 
@@ -258,13 +276,9 @@ const submit = async () => {
       formData.append('media', item.file)
     }
 
-    const response = await $fetch(`${apiBase}/help-requests`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
-      body: formData,
-    })
+    const createdHelp = await createHelpRequest(formData)
 
-    const helpRequestId = response.data?.help_request_id
+    const helpRequestId = createdHelp?.help_request_id
     feedback.value = helpRequestId
       ? t('requestHelp.submittedWithId', { id: helpRequestId })
       : t('requestHelp.submitted')

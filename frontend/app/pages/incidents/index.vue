@@ -7,9 +7,9 @@ import IncidentCard from '~/components/incidents/IncidentCard.vue'
 import IncidentFilter from '~/components/incidents/IncidentFilter.vue'
 import IncidentRow from '~/components/incidents/IncidentRow.vue'
 import MapboxMap from '~/components/map/MapboxMap.vue'
+import { openUserProfile, openReportEditor } from '~/composables/useHomeDashboard'
 
 const { t } = useLocale()
-const route = useRoute()
 const { isMobile } = useResponsiveView()
 
 definePageMeta({
@@ -197,10 +197,6 @@ const showOnMap = (incident) => {
 }
 
 onMounted(async () => {
-  // หน้านี้เป็นหน้าแม่ของ /incidents/... ด้วย โหลดรายการเฉพาะตอนอยู่หน้ารายการ
-  if (route.path !== '/incidents') {
-    return
-  }
   // เข้าหน้านี้ใหม่ ไม่ต้องค้างเหตุการณ์ที่เลือกไว้จากหน้าอื่น
   clearSelectedIncident()
   await fetchPublicMapItems()
@@ -209,10 +205,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <NuxtPage v-if="route.path !== '/incidents'" />
-
   <!-- ===== จอคอม: รายการ + แผนที่ ===== -->
-  <section v-else-if="!isMobile" class="incidents-desktop">
+  <section v-if="!isMobile" class="incidents-desktop">
     <div class="incidents-desktop__list-pane">
       <header class="incidents-desktop__header">
         <div>
@@ -286,6 +280,8 @@ onMounted(async () => {
         @select-item="selectFromMap"
         @close-popup="clearSelectedIncident"
         @open-report="openReportDetail"
+        @open-profile="openUserProfile"
+        @edit-report="openReportEditor"
       />
     </div>
   </section>

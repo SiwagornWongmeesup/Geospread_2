@@ -57,16 +57,20 @@
     <ul v-if="listedOffers.length" class="owner-panel__offers">
       <li v-for="offer in listedOffers" :key="offer.offer_id" class="offer">
         <div class="offer__head">
-          <strong>{{ helperName(offer) }}</strong>
+          <!-- กดชื่อผู้ช่วย: ไปดูโปรไฟล์และคะแนนความน่าเชื่อถือก่อนตัดสินใจ -->
+          <NuxtLink v-if="offer.helper_id" :to="`/users/${offer.helper_id}`" class="offer__helper-link">{{ helperName(offer) }}</NuxtLink>
+          <strong v-else>{{ helperName(offer) }}</strong>
           <span class="offer__status" :class="`offer__status--${offer.offer_status}`">{{ t(`helpDetail.offerStatus.${offer.offer_status}`) }}</span>
         </div>
 
         <!-- ข้อมูลให้ผู้ขอใช้ตัดสินใจ: สมัครเมื่อไหร่ เคยช่วยสำเร็จกี่ครั้ง -->
         <p class="offer__meta">
           <!-- ระดับความน่าเชื่อถือของผู้ช่วย (คะแนนจากประวัติจริง) -->
-          <span class="offer__badge" :class="`offer__badge--${getTrustLevelKey(offer.helper_trust_score)}`">
-            {{ t(`trustLevels.${getTrustLevelKey(offer.helper_trust_score)}`) }} · {{ offer.helper_trust_score ?? 0 }}
-          </span>
+          <TrustBadge
+            :score="offer.helper_trust_score ?? 0"
+            :levels="trustLevelLabels"
+            :title="t('trustBadge.title', { score: offer.helper_trust_score ?? 0 })"
+          />
           <span>{{ t('helpDetail.memberSince', { date: formatMonthYear(offer.helper_since) }) }}</span>
           <span aria-hidden="true">•</span>
           <span>{{ helpedText(offer) }}</span>
@@ -149,7 +153,8 @@
 import HelpContactCard from '~/components/request-help/HelpContactCard.vue'
 import { formatRelativeTime } from '~/composables/useHomeDashboard'
 import { getApiErrorMessage } from '~/utils/apiError'
-import { getTrustLevelKey } from '~/utils/trustLevel'
+import TrustBadge from '~/components/common/TrustBadge.vue'
+import { getTrustLevelLabels } from '~/utils/trustLevel'
 
 const props = defineProps({
   // ข้อมูลจาก GET /help-requests/:id (มุมมองของเจ้าของ)
@@ -162,9 +167,8 @@ const props = defineProps({
 const emit = defineEmits(['updated', 'report'])
 
 const { t, locale } = useLocale()
-const { getToken } = useAuth()
-const config = useRuntimeConfig()
-const apiBase = config.public.apiBase || 'http://localhost:5000'
+const trustLevelLabels = computed(() => getTrustLevelLabels(t))
+const { respondToHelpOffer, updateHelpRequestStatus } = useHelpRequests()
 
 const isBusy = ref(false)
 const errorMessage = ref('')
@@ -251,24 +255,19 @@ const startAccept = (offer) => {
   confirmingOfferId.value = offer.offer_id
 }
 
-const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` })
-
 const respondToOffer = async (offer, action) => {
   isBusy.value = true
   errorMessage.value = ''
   try {
-    const body = { action }
-    if (action === 'accept') {
-      body.share_phone = sharePhone.value
-      body.share_line = shareLine.value
-    }
-    const response = await $fetch(`${apiBase}/help-requests/${props.request.help_request_id}/offers/${offer.offer_id}`, {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body,
+    const updatedRequest = await respondToHelpOffer({
+      helpRequestId: props.request.help_request_id,
+      offerId: offer.offer_id,
+      action,
+      sharePhone: sharePhone.value,
+      shareLine: shareLine.value,
     })
     confirmingOfferId.value = null
-    emit('updated', response.data)
+    emit('updated', updatedRequest)
   } catch (error) {
     errorMessage.value = getApiErrorMessage(error, t('helpDetail.respondFailed'))
   } finally {
@@ -281,13 +280,12 @@ const runStatusAction = async (action) => {
   isBusy.value = true
   errorMessage.value = ''
   try {
-    const response = await $fetch(`${apiBase}/help-requests/${props.request.help_request_id}/status`, {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body: { action },
+    const updatedRequest = await updateHelpRequestStatus({
+      helpRequestId: props.request.help_request_id,
+      action,
     })
     confirmingAction.value = null
-    emit('updated', response.data)
+    emit('updated', updatedRequest)
   } catch (error) {
     errorMessage.value = getApiErrorMessage(error, t('helpDetail.statusFailed'))
   } finally {
@@ -471,6 +469,24 @@ const runStatusAction = async (action) => {
   gap: 8px;
 }
 
+/* ชื่อผู้ช่วยแบบกดได้ (ไปหน้าโปรไฟล์) */
+.offer__helper-link {
+  color: var(--gs-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.offer__helper-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.offer__helper-link:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--gs-focus);
+}
+
 .offer__status {
   padding: 2px 8px;
   border-radius: 999px;
@@ -495,16 +511,6 @@ const runStatusAction = async (action) => {
   font-size: 12px;
 }
 
-.offer__badge {
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.offer__badge--new { background: var(--gs-action-tint); color: var(--gs-action); }
-.offer__badge--building { background: var(--gs-pending-tint); color: var(--gs-pending); }
-.offer__badge--trusted { background: #e3f1e8; color: var(--gs-verified); }
 
 .offer__message {
   margin: 2px 0 0;

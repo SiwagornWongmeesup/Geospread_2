@@ -1,7 +1,9 @@
 <script setup>
 import { computed } from "vue";
 import StatusBadge from "~/components/common/StatusBadge.vue";
+import TrustBadge from "~/components/common/TrustBadge.vue";
 import { formatRelativeTime, getReportStatusTone } from "~/composables/useHomeDashboard";
+import { getTrustLevelLabels } from "~/utils/trustLevel";
 
 const props = defineProps({
   incident: { type: Object, required: true },
@@ -12,8 +14,13 @@ const props = defineProps({
   inSheet: { type: Boolean, default: false },
   // ฟังก์ชันแปลภาษา: popup ถูก mount ด้วย createApp แยกจาก Nuxt จึงเรียก useLocale เองไม่ได้
   t: { type: Function, required: true },
+  // id ของผู้ใช้ที่ล็อกอินอยู่ ใช้เช็กว่าแสดงปุ่มแก้ไขในรายงานของตัวเองได้ไหม
+  currentUserId: { type: [Number, String], default: null },
 });
 const t = (...args) => props.t(...args);
+
+// ป้ายระดับคะแนนความน่าเชื่อถือที่แปลแล้ว ส่งต่อให้ TrustBadge
+const trustLevels = computed(() => getTrustLevelLabels(t));
 
 // ชื่อสถานที่ของหมุดนี้ พอ Mapbox ส่งชื่อมา ค่านี้จะเปลี่ยนเองอัตโนมัติ
 const placeLabel = computed(() => {
@@ -23,20 +30,44 @@ const placeLabel = computed(() => {
   return props.getPlaceLabel(props.incident);
 });
 
-const emit = defineEmits(["close","open-report"]);
+const emit = defineEmits(["close", "open-report", "open-profile", "edit-report"]);
 
 const openReport = (report) => {
   // ID ของกลุ่ม Marker
-  const incidentId = props.incident.incidentId
+  const incidentId = props.incident.incidentId;
   // ID ของรายงานคนนั้น
-  const reportId = report.report_id
+  const reportId = report.report_id;
   // ส่งข้อมูลไปให้หน้าอื่นใช้งาน
-  emit('open-report',
-  {
+  emit("open-report", {
     incidentId,
-    reportId
-  })
-}
+    reportId,
+  });
+};
+
+const openProfile = (userId) => {
+  if (!userId) {
+    return;
+  }
+  emit("open-profile", userId);
+};
+
+const editReport = (reportId) => {
+  if (!reportId) {
+    return;
+  }
+  emit("edit-report", reportId);
+};
+
+// เจ้าของรายงานแก้หรือถอนรายงานของตัวเองได้เฉพาะตอนยังรอตรวจสอบ
+const canEditReport = (report) => {
+  if (props.currentUserId === null || props.currentUserId === undefined) {
+    return false;
+  }
+  if (!report.reporter_id || report.report_status !== "pending") {
+    return false;
+  }
+  return Number(report.reporter_id) === Number(props.currentUserId);
+};
 
 const isPendingReport = computed(() => props.incident.kind === "pending_report");
 
@@ -48,7 +79,9 @@ const reports = computed(() => {
       description: props.incident.description,
       report_status: "pending",
       created_at: props.incident.occurredAt,
+      reporter_id: props.incident.reporterId ?? null,
       reporter_name: props.incident.reporterName,
+      reporter_trust_score: props.incident.reporterTrustScore ?? null,
       image_count: props.incident.imageCount,
     }];
   }
@@ -63,8 +96,9 @@ const reports = computed(() => {
 
 const reportCount = computed(() => {
   const countFromDetail = Number(props.incidentDetail?.incident?.report_count);
-  if (Number.isFinite(countFromDetail) && countFromDetail > 0)
+  if (Number.isFinite(countFromDetail) && countFromDetail > 0) {
     return countFromDetail;
+  }
 
   return reports.value.length || Number(props.incident?.reportCount) || 1;
 });
@@ -77,6 +111,14 @@ const getReporterInitial = (reporterName) => {
 const getRelativeTime = (createdAt) => formatRelativeTime(createdAt, t);
 
 const getImageLabel = (imageCount) => t("units.photos", { count: Number(imageCount) || 0 });
+
+const getTrustTitle = (score) => {
+  return t("trustBadge.title", { score: Math.round(Number(score)) });
+};
+
+const hasTrustScore = (report) => {
+  return report.reporter_trust_score !== null && report.reporter_trust_score !== undefined;
+};
 
 const incidentSummary = (incident) => {
   return (
@@ -156,11 +198,27 @@ const incidentSummary = (incident) => {
 
         <div class="incident-map-popup__report-content">
           <div class="incident-map-popup__report-meta">
-            <p>
-              <strong>{{ report.reporter_name || t("common.unknownName") }}</strong>
-              <span aria-hidden="true">·</span>
-              {{ getRelativeTime(report.created_at) }}
-            </p>
+            <div class="incident-map-popup__reporter-block">
+              <p>
+                <button
+                  v-if="report.reporter_id"
+                  type="button"
+                  class="incident-map-popup__reporter-link"
+                  @click="openProfile(report.reporter_id)"
+                >
+                  {{ report.reporter_name || t("common.unknownName") }}
+                </button>
+                <strong v-else>{{ report.reporter_name || t("common.unknownName") }}</strong>
+                <span aria-hidden="true">·</span>
+                {{ getRelativeTime(report.created_at) }}
+              </p>
+              <TrustBadge
+                v-if="hasTrustScore(report)"
+                :score="Number(report.reporter_trust_score)"
+                :levels="trustLevels"
+                :title="getTrustTitle(report.reporter_trust_score)"
+              />
+            </div>
             <StatusBadge
               :tone="getReportStatusTone(report.report_status)"
               :label="t(`status.${getReportStatusTone(report.report_status)}`)"
@@ -178,14 +236,24 @@ const incidentSummary = (incident) => {
               <img src="/icons/Photo.svg" alt="" aria-hidden="true" />
               {{ getImageLabel(report.image_count) }}
             </div>
-            <button
-              v-if="!isPendingReport"
-              class="incident-map-popup__report-link"
-              type="button"
-              @click="openReport(report)"
+            <div class="incident-map-popup__report-actions">
+              <button
+                v-if="canEditReport(report)"
+                class="incident-map-popup__report-edit"
+                type="button"
+                @click="editReport(report.report_id)"
               >
-              {{ t("popup.moreDetails") }}
-            </button>
+                {{ isPendingReport ? t("postActions.editOrDelete") : t("postActions.edit") }}
+              </button>
+              <button
+                v-if="!isPendingReport"
+                class="incident-map-popup__report-link"
+                type="button"
+                @click="openReport(report)"
+              >
+                {{ t("popup.moreDetails") }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -311,15 +379,13 @@ const incidentSummary = (incident) => {
   scrollbar-color: #b7cbe4 transparent;
 }
 .incident-map-popup__reports-heading {
-  color: #6480a8;
   display: block;
   padding: 12px 0 8px;
+  color: #6a84a6;
   font-size: 12px;
   font-weight: 750;
   text-align: right;
-  justify-content: space-between;
-  color: #6a84a6;
-  }
+}
 .incident-map-popup__loading {
   margin: 0;
   padding: 18px 0;
@@ -361,6 +427,11 @@ const incidentSummary = (incident) => {
   justify-content: space-between;
   gap: 8px;
 }
+.incident-map-popup__reporter-block {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
 .incident-map-popup__report-meta p {
   min-width: 0;
   margin: 0;
@@ -375,6 +446,24 @@ const incidentSummary = (incident) => {
 .incident-map-popup__report-meta strong {
   color: #163c77;
   font-weight: 800;
+}
+.incident-map-popup__reporter-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #163c77;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-decoration-color: rgb(22 60 119 / 35%);
+  text-underline-offset: 2px;
+}
+.incident-map-popup__reporter-link:hover,
+.incident-map-popup__reporter-link:focus-visible {
+  color: #1d63c9;
+  text-decoration-color: currentColor;
+  outline: none;
 }
 .incident-map-popup__report-meta p span {
   padding: 0 2px;
@@ -392,10 +481,12 @@ const incidentSummary = (incident) => {
   -webkit-line-clamp: 2;
 }
 
-.incident-map-popup__report-footer{
+.incident-map-popup__report-footer {
   display: flex;
   align-items: center;
+  gap: 10px;
   min-height: 24px;
+  margin-top: 6px;
 }
 .incident-map-popup__report-media {
   display: flex;
@@ -412,9 +503,31 @@ const incidentSummary = (incident) => {
   height: 17px;
   object-fit: contain;
 }
-
-.incident-map-popup__report-link{
+.incident-map-popup__report-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin-left: auto;
+}
+.incident-map-popup__report-edit {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: #426b9f;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.25;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.incident-map-popup__report-edit:hover,
+.incident-map-popup__report-edit:focus-visible {
+  color: #163c77;
+  outline: none;
+}
+.incident-map-popup__report-link {
   padding: 3px 0;
   border: 0;
   background: transparent;

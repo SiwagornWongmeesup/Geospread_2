@@ -54,7 +54,7 @@
       <p v-if="submissionFeedback && !hideSubmit" class="map__submission-feedback" role="status">{{ submissionFeedback }}</p>
       <!-- มือถือแบบทีละขั้นซ่อนปุ่มส่งตรงนี้ เพราะปุ่มส่งอยู่ในขั้นสุดท้าย -->
       <div v-if="!hideSubmit" class="map__action">
-        <button type="button" class="map__submit-button" :disabled="isSubmitting" @click="emit('submit')">
+        <button type="button" class="map__submit-button" :disabled="isSubmitting || submitDisabled" @click="emit('submit')">
           {{ isSubmitting ? t('requestHelp.submitting') : t('requestHelp.submit') }}
         </button>
       </div>
@@ -71,6 +71,7 @@ import { useGeolocation } from '~/composables/useGeolocation'
 const props = defineProps({
   location: { type: Object, default: null },
   isSubmitting: { type: Boolean, default: false },
+  submitDisabled: { type: Boolean, default: false },
   submissionFeedback: { type: String, default: '' },
   hideSubmit: { type: Boolean, default: false },
 })

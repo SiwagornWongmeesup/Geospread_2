@@ -46,6 +46,7 @@
           v-show="showLocation"
           v-model:location="helpLocation"
           :is-submitting="helpForm?.isSubmitting ?? false"
+          :submit-disabled="Boolean(quotaMessage)"
           :submission-feedback="helpForm?.feedback ?? ''"
           :hide-submit="isWizard"
           @submit="helpForm?.submit()"
@@ -65,7 +66,7 @@
         @next="nextStep"
       >
         <template #submit>
-          <button type="button" class="step-actions__button step-actions__button--primary" :disabled="helpForm?.isSubmitting ?? false" @click="submitFromWizard">
+          <button type="button" class="step-actions__button step-actions__button--primary" :disabled="(helpForm?.isSubmitting ?? false) || Boolean(quotaMessage)" @click="submitFromWizard">
             {{ helpForm?.isSubmitting ? t('requestHelp.submitting') : t('requestHelp.submit') }}
           </button>
         </template>
@@ -85,7 +86,7 @@ import EmergencyCallStrip from '~/components/common/EmergencyCallStrip.vue'
 
 const { t } = useLocale()
 const { isMobile } = useResponsiveView()
-const { isLoggedIn } = useAuth()
+const { isLoggedIn, getToken } = useAuth()
 const { profile, loadProfile } = useProfile()
 
 // ผู้ขอไม่บังคับมีเบอร์/LINE (อาจกำลังเดือดร้อน) แต่ถ้าไม่มีเลย ผู้ช่วยจะติดต่อกลับไม่ได้
@@ -100,7 +101,6 @@ const hasNoContact = computed(() => {
 // ---- โควตาการขอความช่วยเหลือ (จาก GET /help-requests/mine) ----
 // backend เช็คซ้ำตอนส่งอยู่แล้ว ตรงนี้แค่บอกล่วงหน้า จะได้ไม่ต้องกรอกทั้งฟอร์มแล้วค่อยรู้
 const config = useRuntimeConfig()
-const { getToken } = useAuth()
 const requestLimits = ref(null)
 
 const loadRequestLimits = async () => {

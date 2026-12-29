@@ -58,9 +58,7 @@ import { formatRelativeTime } from '~/composables/useHomeDashboard'
 const TABS = ['requested', 'offered']
 
 const { t } = useLocale()
-const { getToken } = useAuth()
-const config = useRuntimeConfig()
-const apiBase = config.public.apiBase || 'http://localhost:5000'
+const { fetchMyHelp } = useHelpRequests()
 const titleId = useId()
 
 const activeTab = ref('requested')
@@ -72,10 +70,7 @@ const loadMyHelp = async () => {
   isLoading.value = true
   loadError.value = false
   try {
-    const response = await $fetch(`${apiBase}/help-requests/mine`, {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    })
-    myHelp.value = response.data
+    myHelp.value = await fetchMyHelp()
   } catch (error) {
     console.error('โหลดความช่วยเหลือของฉันไม่สำเร็จ', error)
     loadError.value = true

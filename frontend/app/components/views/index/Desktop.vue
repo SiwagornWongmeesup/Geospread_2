@@ -16,6 +16,8 @@
         @close-popup="clearSelectedIncident"
         @open-report="openReportDetail"
         @open-help-request="openHelpRequestPage"
+        @open-profile="openUserProfile"
+        @edit-report="openReportEditor"
       />
       <!-- กดกลุ่มหมุดที่ติดกัน: แสดงเหตุในกลุ่มเป็นรายการ กดรายการแล้วเปิดการ์ดบนแผนที่ -->
       <MapGroupPanel
@@ -65,7 +67,7 @@ import NearbyIncidents from '~/components/dashboard/NearbyIncidents.vue'
 import RecentActivity from '~/components/dashboard/RecentActivity.vue'
 import MapLocationSearch from '~/components/map/MapLocationSearch.vue'
 import { useGeolocation } from '~/composables/useGeolocation'
-import { openHelpRequestPage } from '~/composables/useHomeDashboard'
+import { openHelpRequestPage, openUserProfile, openReportEditor } from '~/composables/useHomeDashboard'
 
 const {
   selectedIncident,

@@ -21,6 +21,8 @@
         @close-popup="clearSelectedIncident"
         @open-report="openReportDetail"
         @open-help-request="openHelpRequestPage"
+        @open-profile="openUserProfile"
+        @edit-report="openReportEditor"
       />
       <!-- ปุ่มนี้แทนปุ่มของ Mapbox ที่ขอสิทธิ์เข็มทิศเพิ่ม และถูกปิดถาวรเมื่อโดนปฏิเสธครั้งเดียว -->
       <button
@@ -79,7 +81,7 @@ import MapLocationSearch from "~/components/map/MapLocationSearch.vue";
 import IncidentBottomSheet from "~/components/map/IncidentBottomSheet.vue";
 import NearbySheet from "~/components/mobile/NearbySheet.vue";
 import { useGeolocation } from "~/composables/useGeolocation";
-import { openHelpRequestPage } from "~/composables/useHomeDashboard";
+import { openHelpRequestPage, openUserProfile, openReportEditor } from "~/composables/useHomeDashboard";
 
 const {
   selectedIncident,

@@ -1,12 +1,11 @@
 // composables/useAdminOverview.js
 // -------------------------------------------------------------------------
-// ข้อมูลแดชบอร์ดผู้ดูแลระบบ (/admin) จาก GET /incidents/admin/overview (เฉพาะ admin)
+// ข้อมูลแดชบอร์ดผู้ดูแลระบบ (/admin) จาก GET /admin/overview (เฉพาะ admin)
 // เก็บข้อมูลดิบไว้ หน้าจอเป็นคนแปลงเป็นข้อความตามภาษาที่เลือก
 // -------------------------------------------------------------------------
 
 export const useAdminOverview = () => {
-  const config = useRuntimeConfig()
-  const { getToken } = useAuth()
+  const { authRequest } = useApi()
 
   const overview = useState('admin-overview', () => null)
   const isLoading = useState('admin-overview-loading', () => false)
@@ -18,9 +17,7 @@ export const useAdminOverview = () => {
     errorKey.value = ''
 
     try {
-      const response = await $fetch(`${config.public.apiBase}/incidents/admin/overview`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      })
+      const response = await authRequest('/admin/overview')
       overview.value = response.data
     } catch (error) {
       console.error('Unable to load admin overview', error)
