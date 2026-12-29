@@ -2,7 +2,7 @@
 // เหตุหมดอายุเมื่อ last_reported_at + default_expiry_hours ของประเภทนั้นผ่านไปแล้ว
 // คำนวณตอนดึงข้อมูล ไม่เก็บเป็นคอลัมน์ เพื่อให้อายุต่อเองทุกครั้งที่มีรายงานใหม่เข้าเหตุเดิม
 require("dotenv").config();
-const { pool } = require("./db");
+const { pool } = require("../db");
 
 const runMigration = async () => {
   const client = await pool.connect();

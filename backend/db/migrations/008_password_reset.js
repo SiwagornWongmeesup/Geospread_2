@@ -1,6 +1,6 @@
 // Migration สำหรับระบบลืมรหัสผ่าน (รหัส 6 หลักทางอีเมล)
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   try {

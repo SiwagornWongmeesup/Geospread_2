@@ -1,6 +1,6 @@
 // ปรับ preset การแสดงรัศมีของ Incident Type และ sync Incident เดิมให้หน้าบ้านใช้ค่าชุดใหม่
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const typeDisplayPresets = [
   { code: 'road_damage', mode: 'marker', radius: null },

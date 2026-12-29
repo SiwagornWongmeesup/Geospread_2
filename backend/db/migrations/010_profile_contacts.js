@@ -1,7 +1,7 @@
 // Migration: เพิ่มช่อง LINE ID และ Instagram ให้ผู้ใช้กรอกในหน้าโปรไฟล์
-// รัน: node db/migrateProfileContacts.js
+// รันผ่านตัวจัดการ migration: node db/migrate.js
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   try {

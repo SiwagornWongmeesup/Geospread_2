@@ -1,6 +1,6 @@
 // Migration สำหรับคำขอความช่วยเหลือและประวัติความคืบหน้า; ทุกคำขอเป็น record แยก ไม่ merge กัน
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   const client = await pool.connect();

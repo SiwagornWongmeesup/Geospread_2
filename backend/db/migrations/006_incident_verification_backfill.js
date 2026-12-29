@@ -1,7 +1,7 @@
 // Migration ปรับข้อมูลเก่า: Incident ที่มี Report ถูกแอดมินยืนยันแล้ว ให้ verification_status = 'verified'
 // (ก่อนหน้านี้การยืนยันเปลี่ยนแค่ report_status ของ Report ไม่ได้เปลี่ยนสถานะของ Incident)
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   const client = await pool.connect();

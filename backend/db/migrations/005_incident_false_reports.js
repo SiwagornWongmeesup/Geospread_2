@@ -1,6 +1,6 @@
 // Migration สำหรับเก็บการแจ้งจากชุมชนว่า Incident อาจเป็นข้อมูลเท็จ
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   const client = await pool.connect();

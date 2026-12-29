@@ -3,10 +3,10 @@
 // - tb_incident_reports.reporter_trust_score ค่าเริ่มต้น 100 → 0 (เป็นแค่สำเนาคะแนนตอนส่งรายงาน)
 // - tb_user_reports: สถานะ reviewed → confirmed (แอดมินยืนยันว่าผิดจริง) / dismissed (ไม่ผิด)
 //   รายงานที่ confirmed จะหักคะแนนผู้ถูกรายงาน
-// รัน: node db/migrateTrustScore.js
+// รันผ่านตัวจัดการ migration: node db/migrate.js
 require('dotenv').config();
-const { pool } = require('./db');
-const { refreshAllTrustScores } = require('../src/repositories/trustScoreRepository');
+const { pool } = require('../db');
+const { refreshAllTrustScores } = require('../../src/repositories/trustScoreRepository');
 
 const runMigration = async () => {
   const client = await pool.connect();

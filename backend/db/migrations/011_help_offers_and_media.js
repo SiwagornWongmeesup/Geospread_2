@@ -1,7 +1,7 @@
 // Migration: รูปของคำขอความช่วยเหลือ และข้อเสนอช่วยเหลือ
-// รัน: node db/migrateHelpOffersAndMedia.js
+// รันผ่านตัวจัดการ migration: node db/migrate.js
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   try {

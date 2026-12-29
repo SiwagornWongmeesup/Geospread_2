@@ -2,9 +2,9 @@
 // - tb_help_requests: ผู้ขอเลือกแชร์เบอร์ / LINE ให้ผู้ช่วย, เวลาที่ยกเลิก
 // - tb_help_offers: สถานะใหม่ withdrawn (ผู้ช่วยถอนตัว), released (ผู้ขอปลดผู้ช่วย)
 // - tb_user_reports: รายงานผู้ใช้ที่น่าสงสัย เช่น ขอเงิน ไม่มาตามนัด
-// รัน: node db/migrateHelpLifecycle.js
+// รันผ่านตัวจัดการ migration: node db/migrate.js
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   try {

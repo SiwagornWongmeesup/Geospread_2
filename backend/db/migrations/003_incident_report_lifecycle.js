@@ -1,6 +1,6 @@
 // Migration สำหรับเพิ่มสถานะปัจจุบัน, วันหมดอายุ และประวัติความคืบหน้าของ Incident Report
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   const client = await pool.connect();

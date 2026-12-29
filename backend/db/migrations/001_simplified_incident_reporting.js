@@ -1,6 +1,6 @@
 // Migration แบบปลอดภัยสำหรับ flow แจ้งเหตุแบบง่าย: Boolean matching และ Candidate ระดับ Report
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const quickTypeCodes = [
   'traffic_accident',
@@ -55,16 +55,17 @@ const applySimplifiedIncidentReportingSchema = async (client) => {
   `);
 
   // report_status คือสถานะตรวจสอบ ไม่ใช่สถานะการเชื่อม Incident
+  // เก็บสถานะ 'withdrawn' ไว้ด้วย เผื่อ migration นี้ถูกรันซ้ำบนฐานข้อมูลที่ผ่าน 014 แล้ว
   await client.query(`
     UPDATE tb_incident_reports
     SET report_status = CASE WHEN report_status = 'rejected' THEN 'rejected' ELSE 'pending' END
-    WHERE report_status NOT IN ('pending', 'verified', 'rejected')
+    WHERE report_status NOT IN ('pending', 'verified', 'rejected', 'withdrawn')
   `);
   await client.query('ALTER TABLE tb_incident_reports DROP CONSTRAINT IF EXISTS chk_report_status');
   await client.query(`
     ALTER TABLE tb_incident_reports
       ADD CONSTRAINT chk_report_status
-      CHECK (report_status IN ('pending', 'verified', 'rejected'))
+      CHECK (report_status IN ('pending', 'verified', 'rejected', 'withdrawn'))
   `);
   await client.query("UPDATE tb_incident_reports SET type_status = 'pending' WHERE type_status = 'pending_review'");
   await client.query('ALTER TABLE tb_incident_reports DROP CONSTRAINT IF EXISTS chk_report_type_status');

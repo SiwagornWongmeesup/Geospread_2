@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS tb_incident_types (
     display_mode VARCHAR(20) NOT NULL DEFAULT 'marker',
     -- รัศมีเริ่มต้นหน่วยเมตรเมื่อแสดงแบบใกล้เคียงหรือเป็นพื้นที่
     default_radius_m INTEGER,
+    -- อายุเริ่มต้นของเหตุการณ์บนแผนที่ (ชั่วโมง) นับจากเวลาที่มีรายงานล่าสุด
+    default_expiry_hours INT NOT NULL DEFAULT 24,
     -- สถานะว่าเปิดให้ผู้ใช้เลือกประเภทนี้หรือไม่
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     -- แสดงเป็นทางลัดในส่วนเหตุการณ์ที่พบบ่อยหรือไม่
@@ -113,7 +115,8 @@ CREATE TABLE IF NOT EXISTS tb_incident_types (
     -- วันที่และเวลาที่แก้ไขประเภทเหตุการณ์ล่าสุด
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_type_mode CHECK (display_mode IN ('marker', 'nearby', 'area')),
-    CONSTRAINT chk_type_radius CHECK ((display_mode = 'marker' AND default_radius_m IS NULL) OR (display_mode IN ('nearby', 'area') AND default_radius_m > 0))
+    CONSTRAINT chk_type_radius CHECK ((display_mode = 'marker' AND default_radius_m IS NULL) OR (display_mode IN ('nearby', 'area') AND default_radius_m > 0)),
+    CONSTRAINT chk_incident_type_expiry_hours CHECK (default_expiry_hours BETWEEN 1 AND 720)
 );
 
 -- คำที่ใช้จับข้อความเพื่อแนะนำประเภทเหตุการณ์
@@ -219,10 +222,13 @@ CREATE TABLE IF NOT EXISTS tb_incident_reports (
     is_suspicious BOOLEAN NOT NULL DEFAULT FALSE,
     -- วันที่และเวลาที่ผู้ใช้ส่งรายงาน
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- เจ้าของถอนรายงาน (withdrawn) เมื่อไหร่ / เจ้าของแก้ไขข้อความ รูป หรือตำแหน่งล่าสุดเมื่อไหร่
+    withdrawn_at TIMESTAMPTZ,
+    edited_at TIMESTAMPTZ,
     -- วันที่และเวลาที่แก้ไขรายงานล่าสุด
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_report_type_status CHECK (type_status IN ('confirmed', 'pending', 'conflict')),
-    CONSTRAINT chk_report_status CHECK (report_status IN ('pending', 'verified', 'rejected')),
+    CONSTRAINT chk_report_status CHECK (report_status IN ('pending', 'verified', 'rejected', 'withdrawn')),
     CONSTRAINT chk_report_event_status CHECK (event_status IN ('active', 'improving', 'resolved', 'expired')),
     CONSTRAINT chk_report_distance CHECK (distance_from_reporter IS NULL OR distance_from_reporter >= 0),
     CONSTRAINT chk_report_location_source CHECK (incident_location_source IN ('device', 'map', 'unknown')),
@@ -368,6 +374,9 @@ CREATE TABLE IF NOT EXISTS tb_help_requests (
     accepted_at TIMESTAMPTZ,
     resolved_at TIMESTAMPTZ,
     cancelled_at TIMESTAMPTZ,
+    -- เจ้าของลบคำขอ (deleted = ซ่อน เก็บประวัติไว้) / แก้ไขข้อความ จำนวนคน รูป หรือตำแหน่งล่าสุดเมื่อไหร่
+    deleted_at TIMESTAMPTZ,
+    edited_at TIMESTAMPTZ,
     -- ช่องทางติดต่อที่ผู้ขอเลือกแชร์ให้ผู้ช่วยตอนกดรับข้อเสนอ (ดึงจากโปรไฟล์ของผู้ขอ)
     share_phone BOOLEAN NOT NULL DEFAULT FALSE,
     share_line BOOLEAN NOT NULL DEFAULT FALSE,
@@ -379,7 +388,7 @@ CREATE TABLE IF NOT EXISTS tb_help_requests (
     CONSTRAINT chk_help_request_people CHECK (people_count >= 1 AND people_count <= 999),
     CONSTRAINT chk_help_request_location_source CHECK (location_source IN ('device', 'map', 'unknown')),
     CONSTRAINT chk_help_request_accuracy CHECK (reporter_accuracy_m IS NULL OR reporter_accuracy_m >= 0),
-    CONSTRAINT chk_help_request_status CHECK (request_status IN ('pending', 'accepted', 'in_progress', 'resolved', 'cancelled', 'expired'))
+    CONSTRAINT chk_help_request_status CHECK (request_status IN ('pending', 'accepted', 'in_progress', 'resolved', 'cancelled', 'expired', 'deleted'))
 );
 
 -- ชื่อเดิม custom_type อาจหลงเหลือจาก schema รุ่นแรกของ Help Request
@@ -405,7 +414,7 @@ CREATE TABLE IF NOT EXISTS tb_help_request_updates (
     status_after VARCHAR(20) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_help_request_update_message CHECK (char_length(trim(message)) BETWEEN 1 AND 1000),
-    CONSTRAINT chk_help_request_update_status CHECK (status_after IN ('pending', 'accepted', 'in_progress', 'resolved', 'cancelled', 'expired'))
+    CONSTRAINT chk_help_request_update_status CHECK (status_after IN ('pending', 'accepted', 'in_progress', 'resolved', 'cancelled', 'expired', 'deleted'))
 );
 
 -- รูปที่ผู้ขอแนบมากับคำขอความช่วยเหลือ (โครงเดียวกับ tb_incident_media)

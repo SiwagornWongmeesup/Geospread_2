@@ -1,7 +1,7 @@
 // Migration สำหรับระบบยืนยันอีเมลด้วยรหัส 6 หลัก
 // บัญชีที่มีอยู่แล้วจะถือว่ายืนยันอีเมลแล้ว บัญชีที่สมัครหลังจากนี้ต้องยืนยันก่อนเข้าสู่ระบบ
 require('dotenv').config();
-const { pool } = require('./db');
+const { pool } = require('../db');
 
 const runMigration = async () => {
   const client = await pool.connect();
